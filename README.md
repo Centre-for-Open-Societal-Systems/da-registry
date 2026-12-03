@@ -117,8 +117,12 @@ Staff Import, from `import-templates/Staff_Import_Template.xlsx` (drop-downs, a
 readable reason, the others carry on; an accepted row waits for approval like a
 form someone typed in.
 
-For now a Staff submission is approved under the same two-stage policies as a
-development agent (`registry.intake_form.da`, `registry.change_request.da`).
+Approval. Registering a staff member, on the form or from a file, goes through
+the same two stages as a development agent (`registry.intake_form.da`). A change
+to a staff member is approved too, under the Staff register's own policy
+`registry.change_request.staff` (`awe_meta_data/50_staff_change_request.sql`):
+two stages, the same approvers. A change to a development agent is still applied
+without an approval in the registry, because DA Services approves it first.
 The two Staff code lists are not in the openg2p-data pack yet.
 
 ## DA Services (Frappe) → registry

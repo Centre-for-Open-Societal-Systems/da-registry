@@ -13,6 +13,8 @@ the git log and the pull requests.
   asks for the Department and the Designation, from two new Master Data lists (`STAFF_DEPARTMENT`, `STAFF_POSITION`).
   Needs, before it is used on a cluster: those lists in the pinned openg2p-data, and the ID type `staff` in the ID
   generator (`registry.idgenerator` of the chart). See "The Staff register" in the README.
+- A change to a staff member is approved in two stages (`registry.change_request.staff`), by the approvers of a
+  registration. A change to a development agent is applied without an approval, as before.
 - `import-templates/Staff_Import_Template.xlsx` and `.csv`.
 
 - `ci/validate.sh` runs every test in `test/`, in GitHub and in Jenkins (#85).

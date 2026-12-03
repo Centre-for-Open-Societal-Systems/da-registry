@@ -118,6 +118,7 @@ class StandsOnItsOwnTests(unittest.TestCase):
         allowed = {p.resolve() for p in STAFF_FILES} | {
             SQL_FILE.resolve(),
             (META / "zz-staff" / "20_staff_import.sql").resolve(),
+            (SRC / "awe_meta_data" / "50_staff_change_request.sql").resolve(),
             (SRC / "templates" / "import_file_to_openg2p_staff.json.j2").resolve(),
             (SRC / "ingestion_pipeline" / "enricher_services" / "__init__.py").resolve(),
             (SRC / "app.py").resolve(),
@@ -125,7 +126,7 @@ class StandsOnItsOwnTests(unittest.TestCase):
             *[(SRC / "register_domain" / name / "__init__.py").resolve() for name in ("models", "schemas", "services")],
         }
         marks = re.compile(
-            r"g2p_register_staffs|g2p_register_history_staffs|g2p_intake_form_staffs|G2P\w*Staff\b|7a2d3e9f"
+            r"registry\.change_request\.staff|g2p_register_staffs|g2p_register_history_staffs|g2p_intake_form_staffs|G2P\w*Staff\b|7a2d3e9f"
             r"|STAFF_(DEPARTMENT|POSITION|MARITAL_STATUS|REGISTER_ID)|zz-staff|staff_\w+_section_\d"
         )
         found = [
@@ -203,6 +204,57 @@ class RegisterTests(unittest.TestCase):
         for phrase in ("Development agent", "development agent", "DA-ID", "DA record"):
             self.assertNotIn(phrase, text)
         self.assertEqual(RECORD["section-title"], "Staff record")
+
+
+class ApprovalTests(unittest.TestCase):
+    """Registering staff: two stages, as a development agent. Changing staff: two
+    stages too, where a change to a development agent is applied without one."""
+
+    AWE = SRC / "awe_meta_data"
+    POLICY = (AWE / "50_staff_change_request.sql").read_text()
+
+    def test_a_registration_uses_the_two_stage_policy(self):
+        self.assertIn(f"'INTAKE_FORM','{STAFF}','{FORM}','','registry.intake_form','registry.intake_form.da'", SQL)
+        stages = re.findall(r"\('[^']+', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fc1', (\d), '[^']+', 'any-n', 1, NULL, NULL, '([^']+)'",
+                            (self.AWE / "20_approval_stage.sql").read_text())
+        self.assertEqual(stages, [("1", "null"), ("2", "null")])  # not skipped; a file import goes the same way
+
+    def test_a_change_to_staff_has_a_policy_of_its_own(self):
+        self.assertIn(f"'REGISTER','{STAFF}','','','registry.change_request','registry.change_request.staff'", SQL)
+        self.assertNotIn("registry.change_request.da", SQL.split("-- 6. Approval")[1])
+        policy = re.findall(r"\('([^']+)', 'registry\.change_request\.staff', 1, '[^']+', NULL::text, 'active', 'registry\.change_request'", self.POLICY)
+        self.assertEqual(len(policy), 1)
+
+    def test_its_two_stages_are_not_skipped(self):
+        policy_id = re.search(r"\('([^']+)', 'registry\.change_request\.staff'", self.POLICY).group(1)
+        stages = re.findall(r"\('([^']+)', '%s', (\d), '([^']+)', 'any-n', 1, NULL, NULL, '([^']+)', 'block'" % policy_id, self.POLICY)
+        self.assertEqual([(order, name, skip) for _id, order, name, skip in stages],
+                         [("1", "First approval", "null"), ("2", "Second approval", "null")])
+
+    def test_the_approvers_are_those_of_a_registration(self):
+        def approvers(text, stage_ids):
+            found = {s: set() for s in stage_ids}
+            for stage, user in re.findall(r"\('[^']+', '([^']+)', 'user', '\{\"user_id\": \"([^\"]+)\"\}', 'approver'", text):
+                if stage in found:
+                    found[stage].add(user)
+            return [found[s] for s in stage_ids]
+
+        registration = approvers((self.AWE / "30_approver_rule.sql").read_text(),
+                                 ["6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fd1", "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fd3"])
+        change = approvers(self.POLICY, ["7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a41", "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a42"])
+        self.assertEqual(change, registration)
+        self.assertEqual(change, [{"alex.carter", "admin"}, {"nina.patel", "admin"}])
+
+    def test_a_change_to_a_development_agent_is_still_applied_without_an_approval(self):
+        da = re.findall(r"\('[^']+', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fc0', \d, '[^']+', 'any-n', 1, NULL, NULL, '([^']+)'",
+                        (self.AWE / "20_approval_stage.sql").read_text())
+        self.assertEqual(da, ['{"==": [1, 1]}', '{"==": [1, 1]}'])
+        bindings = (META / "awe-integration" / "g2p_registry_awe_policy_configurations.sql").read_text()
+        self.assertIn("registry.change_request.da", bindings)
+        self.assertNotIn("staff", bindings.lower())
+
+    def test_the_policy_file_can_run_again(self):
+        self.assertEqual(self.POLICY.count("INSERT INTO"), self.POLICY.count("ON CONFLICT"))
 
 
 class DepartmentAndPositionTests(unittest.TestCase):

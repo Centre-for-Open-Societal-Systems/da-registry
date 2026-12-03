@@ -20,9 +20,12 @@
 -- from the ID generator pool "staff" (id-generator.yaml / registry.idgenerator
 -- in the Helm values) and register_domain/id_generator.
 --
--- Approval uses the two-stage policies registry.intake_form.da and
--- registry.change_request.da for now: the same stages and approvers as a
--- development agent, until Staff has policies of its own (awe_meta_data).
+-- Approval. Registering a staff member (web form or file import) uses the
+-- two-stage policy registry.intake_form.da, the same stages and approvers as
+-- a development agent. A change to a staff member has a policy of its own,
+-- registry.change_request.staff, with the same two stages and approvers
+-- (awe_meta_data/50_staff_change_request.sql): a change to a development
+-- agent is applied without an approval here, a change to staff is not.
 
 -- 1. Register definition
 INSERT INTO "public"."g2p_register_definitions" ("register_id","register_mnemonic","register_subject","register_description","master_register_id","register_rank","functional_id_generation_required","register_purpose","program_id","program_mnemonic","register_icon","has_image","dedup_is_enabled","dedup_threshold_score","completion_score_required","outgest_applicable","requires_registrant_authentication","registrant_authentication_validity_days","registrant_re_auth_warning_days_before") VALUES
@@ -1248,7 +1251,7 @@ ON CONFLICT ("tab_section_id") DO UPDATE SET
 
 -- 6. Approval (see the note at the top)
 INSERT INTO "public"."g2p_registry_awe_policy_configurations" ("awe_policy_config_id","policy_scope","register_id","intake_form_id","section_id","policy_type","policy_key","context_field_names") VALUES
-('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a30','REGISTER','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','','','registry.change_request','registry.change_request.da',NULL),
+('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a30','REGISTER','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','','','registry.change_request','registry.change_request.staff',NULL),
 ('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a31','INTAKE_FORM','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a11','','registry.intake_form','registry.intake_form.da',NULL)
 ON CONFLICT ("awe_policy_config_id") DO UPDATE SET
     "policy_scope" = EXCLUDED."policy_scope", "register_id" = EXCLUDED."register_id",
