@@ -12,12 +12,12 @@ const LABELS: Record<string, string> = {
     reports_to_clear: 'Clear',
     reports_to_title: 'Choose the person this one reports to',
     reports_to_search: 'ID or name',
-    reports_to_all_positions: 'All positions',
+    reports_to_all_positions: 'All designations',
     reports_to_id: 'ID',
     reports_to_name: 'Name',
-    reports_to_position: 'Position',
+    reports_to_position: 'Designation',
     reports_to_their_name: 'Reports to (name)',
-    reports_to_their_position: 'Reports to (position)',
+    reports_to_their_position: 'Reports to (designation)',
     reports_to_not_found: 'Not found',
     reports_to_loading: 'Loading…',
     reports_to_failed: 'The list could not be loaded. Close this window and try again.',
@@ -55,7 +55,7 @@ async function post(url: string, body: Record<string, unknown>): Promise<any> {
  * register. The box opens a list of the people in the register, ten at a time
  * (scroll for more), narrowed by an ID or a name and by position. Choosing
  * one stores their DA-ID and shows their name and position under the box, as
- * "Reports to (name)" and "Reports to (position)" so they are not read as the
+ * "Reports to (name)" and "Reports to (designation)" so they are not read as the
  * record's own; they are read from the register each time, not stored, so
  * they follow that person's record.
  *

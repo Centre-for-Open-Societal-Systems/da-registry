@@ -22,7 +22,7 @@ version is numbered and promoted: [release](docs/release.md). What changed: [CHA
 | `docker/db-seed/` | db-seed image: the extension's configuration only (metadata, AWE seed, templates) |
 | `docker/local-dev/data-loaders/` | Local-only loader for the code lists (not a deployable image; they move to openg2p-data, see `docs/refactor/moves-to-openg2p-data/`) |
 | `docker/local-dev/` | Config for the local stack (Keycloak, IAM, AWE, ID generator, Postgres, geo seed) |
-| `import-templates/` | Blank CSV and Excel templates for bulk import |
+| `import-templates/` | Blank CSV and Excel templates for bulk import (DA and Staff) |
 | `docker-compose.yml` | Self-contained local stack |
 | `Jenkinsfile`, `ci/pipelines/` | CI/CD: builds and pushes images to ECR (`eoan/da-registry/<component>-<RP version>`, tag `<version>-<branch>.<build>` from `init.yaml`); on `develop`, also upgrades the existing dev release `da-registry` (namespace `da-registry`) |
 | `ci/deploy/` | The pinned central chart: `oan-chart.json` (oan-helm commit, chart version, archive and public-values SHA-256), `oan_chart.py` (download and verification), see `ci/deploy/README.md` |
@@ -86,6 +86,40 @@ record's own id is left out, so re-saving a section is not a duplicate. Rows of
 one file that race each other are caught again at approval (the approver sees
 the duplicate in the submission's deduplication results) and finally by the
 unique index on active register rows.
+
+## The Staff register
+
+A second register of the same registry: the staff of the Ministry of Agriculture
+and the bureaus. It stands on its own beside the DA register; neither reads the
+other's configuration, code lists, rules or tables, so a change to one changes
+nothing for the other.
+
+| What | Where |
+|---|---|
+| Register, form, record page, labels | `meta_data/zz-staff/10_staff_register.sql` (everything written out; nothing copied from DA) |
+| Tables and fields | `register_domain/models/staff.py`, `register_domain/schemas/staff.py` (`g2p_register_staffs`, `g2p_register_history_staffs`, `g2p_intake_form_staffs`) |
+| Rules of the form | `register_domain/services/g2p_register_domain_service_staff.py` |
+| File import | `meta_data/zz-staff/20_staff_import.sql`, `ingestion_pipeline/enricher_services/g2p_staff_enricher_services.py`, `templates/import_file_to_openg2p_staff.json.j2` |
+
+The form asks for the Department (`STAFF_DEPARTMENT`) and the Designation
+(`STAFF_POSITION`, the field `position`): Master Data code lists made from the
+Ministry's units and designations. Marital status is `DA_MARITAL_STATUS`, the
+same list as the DA form. "Reports to" is
+the Staff ID of an active record of the Staff register (the Minister reports to
+no one). The Work location goes as far down as the level of the designation: none
+for a federal one, then Region, Zone, Woreda and Kebele. The Staff ID is `STAFF-`
+and 10 digits, from the ID generator pool `staff` (`docker/local-dev/id-generator.yaml`
+locally, `registry.idgenerator` in the Helm values on a cluster).
+
+Bulk import: Staff portal > Staff > Create New Submission > Import from file >
+Staff Import, from `import-templates/Staff_Import_Template.xlsx` (drop-downs, a
+"Lists" sheet and a "How to fill" sheet) or `.csv`. A row is refused with a
+readable reason, the others carry on; an accepted row waits for approval like a
+form someone typed in.
+
+For now a Staff submission is approved under the same two-stage policies as a
+development agent (`registry.intake_form.da`, `registry.change_request.da`).
+The two Staff code lists are not in the openg2p-data pack yet.
 
 ## DA Services (Frappe) → registry
 

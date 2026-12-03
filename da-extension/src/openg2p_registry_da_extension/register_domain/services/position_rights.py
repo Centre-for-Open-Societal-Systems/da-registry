@@ -162,8 +162,8 @@ def request_problem(
         if rule["open"] is not None and not is_blank(value) and str(value) not in rule["open"] \
                 and not (roles & rule["roles"]):
             return (
-                f"{rule['label']}: only an administrator can give this position ({value}). "
-                "Choose another position, or ask an administrator to register this person."
+                f"{rule['label']}: only an administrator can give this designation ({value}). "
+                "Choose another designation, or ask an administrator to register this person."
             )
     return None
 
