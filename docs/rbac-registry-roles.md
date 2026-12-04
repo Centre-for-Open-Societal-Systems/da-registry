@@ -210,9 +210,9 @@ form. The rules are metadata on the Position and "Reports to" widgets
 
 What the API answers:
 
-- `Position: only an administrator can give this position (ADMIN). Choose another position, or ask an administrator to register this person.`
+- `Designation: only an administrator can give this designation (ADMIN). Choose another designation, or ask an administrator to register this person.`
 - `Position: you cannot change this. Ask your supervisor to change it.` (also for `Reports to (ID)`)
-- `Position: ADMIN cannot be given in a file import or by DA Services. An administrator registers this person in the registry.`
+- `Designation: ADMIN cannot be given in a file import or by DA Services. An administrator registers this person in the registry.`
 
 A field sent with the value the register already has is not a change: the form
 sends a whole section, so a supervisor can still correct another field of an

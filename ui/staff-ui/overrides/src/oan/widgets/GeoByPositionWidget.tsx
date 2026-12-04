@@ -11,7 +11,7 @@ type Rule = { field: string; levels?: Record<string, string>; default?: string }
 const NONE = 'none';
 
 const LABELS: Record<string, string> = {
-    work_location_not_needed: 'No work location is needed for this position.',
+    work_location_not_needed: 'No work location is needed for this designation.',
     work_location_down_to: 'Choose the location down to the {level}.',
 };
 

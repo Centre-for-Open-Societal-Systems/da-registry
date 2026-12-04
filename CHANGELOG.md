@@ -8,16 +8,18 @@ the git log and the pull requests.
 
 ### Added
 
+- A second register, **Staff** (staff of the Ministry of Agriculture and the bureaus), beside the DA register and
+  apart from it: its own tables, form, rules, list and file import, and a Staff ID (`STAFF-` and 10 digits). The form
+  asks for the Department and the Designation, from two new Master Data lists (`STAFF_DEPARTMENT`, `STAFF_POSITION`).
+  Needs, before it is used on a cluster: those lists in the pinned openg2p-data, and the ID type `staff` in the ID
+  generator (`registry.idgenerator` of the chart). See "The Staff register" in the README.
+- A change to a staff member is approved in two stages (`registry.change_request.staff`), by the approvers of a
+  registration. A change to a development agent is applied without an approval, as before.
+- `import-templates/Staff_Import_Template.xlsx` and `.csv`.
 - Invite mail for a new Keycloak account: after the registry creates the account of an approved person, Keycloak
   mails them a link to set their own password. Nobody can sign in before the link is used. A mail that fails is
   recorded and tried again. On by default; `DA_KEYCLOAK_INVITE_EMAIL=false` switches it off for a realm without
   email settings. The local stack has a mail catcher (http://localhost:8025). See `docs/keycloak-users.md`.
-
-### Removed
-
-- The shared first password of a Keycloak account (`DA_KEYCLOAK_INITIAL_PASSWORD`, `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE`).
-  The registry no longer gives an account a password; the settings do nothing if a deployment still sets them, and
-  accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
 - `ci/validate.sh` runs every test in `test/`, in GitHub and in Jenkins (#85).
 - Guard tests for contracts between files that nothing checks at runtime (#86):
   - every field the widgets, schemas, templates and reporting views use is a column, and every dropdown list is in
@@ -30,6 +32,18 @@ the git log and the pull requests.
 - A lint over every Python file with the rules in `ruff.toml`, and a coverage report of the extension tests, with no
   minimum yet. `ci/README.md`: where each check runs (#87).
 - `docs/deployment.md`, including the reporting views, `docs/release.md` and this changelog.
+
+### Changed
+
+- The DA form, record page, list and import sheet say **Designation** where they said Position. The field
+  (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
+  loads.
+
+### Removed
+
+- The shared first password of a Keycloak account (`DA_KEYCLOAK_INITIAL_PASSWORD`, `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE`).
+  The registry no longer gives an account a password; the settings do nothing if a deployment still sets them, and
+  accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
 
 ### Known issues
 

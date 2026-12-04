@@ -16,17 +16,21 @@ from .register_domain.models import (
     G2PIntakeFormDA,
     G2PIntakeFormDependent,
     G2PIntakeFormQualification,
+    G2PIntakeFormStaff,
     G2PRegisterDA,
     G2PRegisterDependent,
     G2PRegisterHistoryDA,
     G2PRegisterHistoryDependent,
     G2PRegisterHistoryQualification,
+    G2PRegisterHistoryStaff,
     G2PRegisterQualification,
+    G2PRegisterStaff,
 )
 from .register_domain.services import (
     G2PRegisterDomainServiceDA,
     G2PRegisterDomainServiceDependent,
     G2PRegisterDomainServiceQualification,
+    G2PRegisterDomainServiceStaff,
     install_da_change_request_service,
     install_da_import_approval_workflow,
     install_da_intake_guard,
@@ -67,6 +71,7 @@ class Initializer(BaseInitializer):
         G2PRegisterDomainServiceDA()
         G2PRegisterDomainServiceQualification()
         G2PRegisterDomainServiceDependent()
+        G2PRegisterDomainServiceStaff()
 
     async def fastapi_app_startup(self, app):
         # Also run the idempotent migration on startup, not only on the CLI
@@ -102,6 +107,9 @@ class Initializer(BaseInitializer):
         await G2PRegisterDependent.create_migrate()
         await G2PRegisterHistoryDependent.create_migrate()
         await G2PIntakeFormDependent.create_migrate()
+        await G2PRegisterStaff.create_migrate()
+        await G2PRegisterHistoryStaff.create_migrate()
+        await G2PIntakeFormStaff.create_migrate()
 
         # Add-only: any mapped column a table created by an older release lacks.
         # The catalog is read first; an ALTER runs only for a missing column,
@@ -116,6 +124,9 @@ class Initializer(BaseInitializer):
             G2PRegisterDependent,
             G2PRegisterHistoryDependent,
             G2PIntakeFormDependent,
+            G2PRegisterStaff,
+            G2PRegisterHistoryStaff,
+            G2PIntakeFormStaff,
         ]
         await retry_on_lock_timeout(
             lambda: add_missing_mapped_columns(dbengine.get(), models, lock_timeout=LOCK_TIMEOUT)

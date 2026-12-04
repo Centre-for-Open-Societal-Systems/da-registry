@@ -35,6 +35,9 @@ from .component_registration import register_ahead_of_platform
 _logger = logging.getLogger("da-import-approval")
 
 DA_REGISTER_MNEMONIC = "DA"
+# The registers whose imported submissions are sent for approval with the service
+# token. Another register of the registry that has a file import adds its mnemonic.
+REGISTERS = {DA_REGISTER_MNEMONIC}
 NOT_STARTED = "The approval could not be started: "
 UNATTENDED_SOURCES = {"PARTNER"}  # file import and partner ingestion
 
@@ -53,7 +56,7 @@ async def _is_da_register(session, register_id: str) -> bool:
             {"rid": register_id},
         )
     ).scalar_one_or_none()
-    return mnemonic == DA_REGISTER_MNEMONIC
+    return mnemonic in REGISTERS
 
 
 class DAAweIntegrationService(G2PAweIntegrationService):
