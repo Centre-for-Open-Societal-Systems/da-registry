@@ -16,7 +16,10 @@ the git log and the pull requests.
 - A change to a staff member is approved in two stages (`registry.change_request.staff`), by the approvers of a
   registration. A change to a development agent is applied without an approval, as before.
 - `import-templates/Staff_Import_Template.xlsx` and `.csv`.
-
+- Invite mail for a new Keycloak account: after the registry creates the account of an approved person, Keycloak
+  mails them a link to set their own password. Nobody can sign in before the link is used. A mail that fails is
+  recorded and tried again. On by default; `DA_KEYCLOAK_INVITE_EMAIL=false` switches it off for a realm without
+  email settings. The local stack has a mail catcher (http://localhost:8025). See `docs/keycloak-users.md`.
 - `ci/validate.sh` runs every test in `test/`, in GitHub and in Jenkins (#85).
 - Guard tests for contracts between files that nothing checks at runtime (#86):
   - every field the widgets, schemas, templates and reporting views use is a column, and every dropdown list is in
@@ -35,6 +38,12 @@ the git log and the pull requests.
 - The DA form, record page, list and import sheet say **Designation** where they said Position. The field
   (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
   loads.
+
+### Removed
+
+- The shared first password of a Keycloak account (`DA_KEYCLOAK_INITIAL_PASSWORD`, `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE`).
+  The registry no longer gives an account a password; the settings do nothing if a deployment still sets them, and
+  accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
 
 ### Known issues
 
