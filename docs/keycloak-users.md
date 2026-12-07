@@ -19,7 +19,32 @@ It is **off by default**. Nothing changes in Keycloak until
 | Email | The record's email |
 | Attribute `da_record_id` | The record's `internal_record_id`: the id the staff API opens and changes a record by (`get_subject_record`, change requests) |
 | Roles | By position, from `DA_KEYCLOAK_ROLES` |
-| Password | `DA_KEYCLOAK_INITIAL_PASSWORD`, marked temporary: Keycloak asks for a new one at the first sign-in. On a test environment `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE=false` lets it stay. Without a first password the account has none. |
+| Password | None. The registry never sets one, and no two accounts ever share one: the person sets their own through the invite mail. |
+
+## The invite mail
+
+Keycloak mails each account the registry has just created a link to set its
+own password (Keycloak's "Update Your
+Account" mail, action Update Password). The mail carries a link and no
+password. The person opens the link, types a new password, and can then sign
+in; the link works once, for `DA_KEYCLOAK_INVITE_LINK_SECONDS` (3 days by
+default).
+
+- The account has no password until then, so nobody can sign in before the
+  link is used.
+- Only an account created here is invited, and only once. An account Keycloak
+  already had keeps its password and gets no mail, and so does every account
+  made before the setting was switched on.
+- A record without an email gets its account and no mail (`invite_status`
+  `NO_EMAIL`); set the password in Keycloak for that person.
+- The link goes to whoever reads the record's mailbox. Approvers should check
+  the email on the record: a wrong address hands the account to someone else.
+- The realm needs its email settings (Realm settings > Email). A mail that
+  could not be sent does not undo the account; it is tried again.
+- `DA_KEYCLOAK_INVITE_EMAIL=false` switches the mail off, for a realm without
+  email settings. Accounts are still created, without a password: an
+  administrator sets each one in Keycloak (Users > Credentials), or sends the
+  mail from there once the realm can send mail.
 
 A username or an email Keycloak already has is not created again: the
 attribute and the roles are put on that account, and its password is left
@@ -60,16 +85,19 @@ An approval never waits for Keycloak and never fails because of it.
 |---|---|
 | `DA_KEYCLOAK_USERS_ENABLED` | `true` to switch it on |
 | `DA_KEYCLOAK_ROLES` | JSON, position code → roles; `*` is every position. A role is `client-id:Role name` or a realm role: `{"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}` |
-| `DA_KEYCLOAK_INITIAL_PASSWORD` | The first password. Keep it in a secret, not in the values file. |
-| `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE` | Default: the first password must be changed at the first sign-in. `false` lets it stay; for a test environment only. |
+| `DA_KEYCLOAK_INVITE_EMAIL` | On unless `false`: Keycloak mails each new account a link to set its own password (see "The invite mail"). Needs the realm's email settings. |
+| `DA_KEYCLOAK_INVITE_ACTIONS` | Default `UPDATE_PASSWORD`; comma separated Keycloak required actions, for example `UPDATE_PASSWORD,VERIFY_EMAIL` |
+| `DA_KEYCLOAK_INVITE_LINK_SECONDS` | How long the link works. Default 259200 (3 days) |
+| `DA_KEYCLOAK_INVITE_CLIENT_ID`, `DA_KEYCLOAK_INVITE_REDIRECT_URI` | Optional, both together: where the person lands after the link, a client of the realm and one of its valid redirect URIs |
 | `DA_KEYCLOAK_ADMIN_URL` | `https://<keycloak>/admin/realms/<realm>`; by default taken from the token URL the worker already has |
 | `DA_KEYCLOAK_TOKEN_URL`, `DA_KEYCLOAK_CLIENT_ID`, `DA_KEYCLOAK_CLIENT_SECRET` | Only when the account is not the Master Data client |
 | `DA_KEYCLOAK_RECORD_ATTRIBUTE` | Default `da_record_id` |
 | `DA_KEYCLOAK_BATCH`, `DA_KEYCLOAK_MAX_ATTEMPTS`, `DA_KEYCLOAK_RETRY_SECONDS` | Defaults 25, 10, 600 |
 
-The first password is a deployment's decision. One password for everyone is
-acceptable on a test environment only: the username is the DA-ID, which staff
-can see, so whoever knows a DA-ID could sign in before the person does.
+There is no first password to configure. Earlier versions gave every new
+account the same one (`DA_KEYCLOAK_INITIAL_PASSWORD`, with
+`DA_KEYCLOAK_FORCE_PASSWORD_CHANGE`); both settings are gone and do nothing if
+a deployment still sets them. Accounts made then keep the password they have.
 
 ## Seeing what happened
 
@@ -91,6 +119,19 @@ retry it, delete its row. Common reasons:
 | `the Keycloak account '...' already belongs to another record (...): two people cannot share an email` | Correct the email of one of the two records, then delete the failed row |
 | `Keycloak refused the user (400): ...` | The record's name or email does not pass the realm's user profile rules |
 
+The invite mail has its own columns on the same row: `invite_status`
+(`PENDING`, `SENT`, `FAILED`, `NO_EMAIL`; empty for an account that is not
+invited), `invite_attempts`, `invite_error` and `invite_at`. A failed mail is
+tried again every `DA_KEYCLOAK_RETRY_SECONDS`, up to
+`DA_KEYCLOAK_MAX_ATTEMPTS` times; to send one again, set its `invite_status`
+to `PENDING` and `invite_attempts` to 0.
+
+| `invite_error` | What to do |
+|---|---|
+| `... execute-actions-email answered 500` | The realm has no working email settings, or the mail server refused the mail |
+| `the service account may not PUT ... (403)` | The service account lacks `manage-users` |
+| `Keycloak did not send the invite mail (400): ...` | The account has no email, or is disabled |
+
 When Keycloak cannot be reached, or the service account lacks a right, no row
 is written and no attempt is counted: the worker log says
 `Keycloak users: stopped, ...` and the next run tries again.
@@ -105,5 +146,7 @@ is written and no attempt is counted: the worker log says
 ## Local stack
 
 `docker/local-dev/keycloak-init.sh` gives `da-registry-backend` the rights and
-adds the attribute; `docker-compose.yml` switches the worker's setting on with
-a first password for local use.
+adds the attribute, and points the realm's email settings at the local mail
+catcher (`mailpit`). `docker-compose.yml` switches the worker's setting on. The
+invite mails never leave the machine: read them, and open their links, at
+http://localhost:8025.

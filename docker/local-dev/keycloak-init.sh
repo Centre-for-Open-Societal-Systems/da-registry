@@ -343,6 +343,13 @@ wait_for_keycloak
 kc_login
 ensure_realm
 
+# Local only: the realm sends its mail (the invite a new account gets, with the
+# link to set its password) to the mail catcher of docker-compose.yml. Set on
+# every run, so a realm made before this gets it too.
+echo "[keycloak-init] Pointing the realm's email at the local mail catcher (${KEYCLOAK_SMTP_HOST:-mailpit}) ..."
+"${KCADM}" update "realms/${KEYCLOAK_REALM}" \
+  -s "smtpServer={\"host\":\"${KEYCLOAK_SMTP_HOST:-mailpit}\",\"port\":\"${KEYCLOAK_SMTP_PORT:-1025}\",\"from\":\"noreply@da-registry.local\",\"fromDisplayName\":\"DA registry (local)\",\"auth\":\"false\",\"ssl\":\"false\",\"starttls\":\"false\"}"
+
 echo "[keycloak-init] Ensuring OIDC clients in realm '${KEYCLOAK_REALM}' ..."
 
 # IAM Staff Portal API — confidential client used for the browser SSO code flow.
