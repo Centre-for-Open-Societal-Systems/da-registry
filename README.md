@@ -121,8 +121,24 @@ Approval. Registering a staff member, on the form or from a file, goes through
 the same two stages as a development agent (`registry.intake_form.da`). A change
 to a staff member is approved too, under the Staff register's own policy
 `registry.change_request.staff` (`awe_meta_data/50_staff_change_request.sql`):
-two stages, the same approvers. A change to a development agent is still applied
-without an approval in the registry, because DA Services approves it first.
+two stages, each with its own approver (`alex.carter`, then `nina.patel`), so no one
+person carries a change through; `admin` is on neither stage. These are the
+platform's example users: an environment's approvers are set in the AWE admin
+portal, and the seed adds its two only to a stage that has none. A change to a
+development agent is still applied without an approval in the registry, because
+DA Services approves it first.
+
+One staff member per Fayda ID: a save (form, file import, change request) is
+refused when the Fayda ID already belongs to an active staff record or to a staff
+submission waiting for approval, and a unique index on the active records is the
+last guard. The check is within the Staff register; the DA register has its own.
+
+The list page labels a field by register ("Staff ID", not the registry-wide
+"DA-ID") through one copied platform page,
+`ui/staff-ui/overrides/src/app/[locale]/register/[type]/page.tsx`. It differs
+from the platform's by a label lookup; `test/test_staff_ui_page_copy.py` holds
+the difference and fails when the staff-ui pin (`ui/staff-ui/deps.json`) moves,
+which is when the copy must be taken again.
 The two Staff code lists are not in the openg2p-data pack yet.
 
 ## DA Services (Frappe) → registry
