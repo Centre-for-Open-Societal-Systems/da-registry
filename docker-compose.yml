@@ -125,7 +125,7 @@ services:
     restart: "no"
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8
     platform: linux/amd64
     container_name: da-registry-keycloak
     command: start-dev --import-realm
@@ -149,7 +149,7 @@ services:
     restart: unless-stopped
 
   keycloak-init:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8
     platform: linux/amd64
     container_name: da-registry-keycloak-init
     depends_on:
