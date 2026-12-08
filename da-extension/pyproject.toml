@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "openg2p-registry-da-extension"
 description = "OpenG2P Registry DA Extension"
 readme = "README.md"
-requires-python = ">=3.7"
+requires-python = ">=3.10"
 license = { text = "MPL-2.0" }
 
 authors = [
@@ -22,6 +22,10 @@ classifiers = [
 dependencies = [
   "openg2p-fastapi-common >=1.1.2",
   "openg2p-g2pconnect-common-lib >=1.1.0",
+  "httpx >=0.24",
+  "pydantic >=2",
+  "pydantic-settings >=2",
+  "sqlalchemy >=2",
 ]
 
 dynamic = ["version"]
