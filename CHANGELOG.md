@@ -8,16 +8,28 @@ the git log and the pull requests.
 
 ### Added
 
+- A second register, **Staff** (staff of the Ministry of Agriculture and the bureaus), beside the DA register and
+  apart from it: its own tables, form, rules, list and file import, and a Staff ID (`STAFF-` and 10 digits). The form
+  asks for the Department and the Designation, from two new Master Data lists (`STAFF_DEPARTMENT`, `STAFF_POSITION`).
+  Needs, before it is used on a cluster: those two lists in the cluster's Master Data (they are in openg2p-data since
+  its PR #92). See "The Staff register" in the README.
+- A change to a staff member is approved in two stages (`registry.change_request.staff`) by two different people
+  (`alex.carter`, then `nina.patel`; `admin` is on neither stage). The seed adds these two only to a stage that has no
+  approver, so an environment's own approvers are kept. A change to a development agent is applied without an
+  approval, as before.
+- One staff member per Fayda ID, checked on every save, with a unique index on the active records. The refusal names the
+  record or submission that holds the Fayda ID, not the number, so the import worker's log does not carry it.
+- The Work location of a staff member is in the section of the designation ("Designation and reporting"), so one
+  change request carries both. A change to a designation of a deeper level (a Bureau Head made Zone Office Head) is
+  refused unless the Work location goes down to the new level, and a change request for a staff member carries one row
+  of changes. A record whose Work location already stops above its designation's level has it completed with the next
+  change of that section.
+- The chart pin moves to `openg2p-da-registry` 1.0.0-dev.24, whose ID generator issues IDs of type `staff`.
+- `import-templates/Staff_Import_Template.xlsx` and `.csv`.
 - Invite mail for a new Keycloak account: after the registry creates the account of an approved person, Keycloak
   mails them a link to set their own password. Nobody can sign in before the link is used. A mail that fails is
   recorded and tried again. On by default; `DA_KEYCLOAK_INVITE_EMAIL=false` switches it off for a realm without
   email settings. The local stack has a mail catcher (http://localhost:8025). See `docs/keycloak-users.md`.
-
-### Removed
-
-- The shared first password of a Keycloak account (`DA_KEYCLOAK_INITIAL_PASSWORD`, `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE`).
-  The registry no longer gives an account a password; the settings do nothing if a deployment still sets them, and
-  accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
 - `ci/validate.sh` runs every test in `test/`, in GitHub and in Jenkins (#85).
 - Guard tests for contracts between files that nothing checks at runtime (#86):
   - every field the widgets, schemas, templates and reporting views use is a column, and every dropdown list is in
@@ -31,13 +43,26 @@ the git log and the pull requests.
   minimum yet. `ci/README.md`: where each check runs (#87).
 - `docs/deployment.md`, including the reporting views, `docs/release.md` and this changelog.
 
+### Changed
+
+- The DA form, record page, list and import sheet say **Designation** where they said Position. The field
+  (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
+  loads.
+- db-seed pins openg2p-data `15e18cb` (the merge of its PR #92; was `34b2394`), the first develop commit with every
+  list the forms name (`STAFF_DEPARTMENT`, `STAFF_POSITION`, `DA_MARITAL_STATUS`, `DA_RELATIONSHIP`). The pin feeds
+  the sample DAs and the theme, which are unchanged; Master Data gets its lists from the Commons seed.
+
+### Removed
+
+- The shared first password of a Keycloak account (`DA_KEYCLOAK_INITIAL_PASSWORD`, `DA_KEYCLOAK_FORCE_PASSWORD_CHANGE`).
+  The registry no longer gives an account a password; the settings do nothing if a deployment still sets them, and
+  accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
+
 ### Known issues
 
 - The import template writes `source` into each education record, and the Qualification register has no `source`
   column, so it is never stored.
-- The family Relationship list `DA_RELATIONSHIP` is not in openg2p-data at the commit db-seed pins (`34b2394`), so the
-  family Relationship field has no list to show. It is on openg2p-data develop.
 - The local stack (`docker-compose.yml`, `docker/local-dev/data-loaders`) pins openg2p-data `dc7e7bf`, not the
-  `34b2394` db-seed uses, so local dropdowns differ from the deployed ones.
+  `15e18cb` db-seed uses, so local dropdowns differ from the deployed ones.
 - The sanity check's denied scope `qualifications` is never a key of the DCI response, so it cannot detect a leak.
 - `scripts/bump-rp-version.sh` is out of date ([release](docs/release.md#changing-the-platform-version)).

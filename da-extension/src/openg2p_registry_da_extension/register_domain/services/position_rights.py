@@ -46,12 +46,12 @@ form save) nothing is "as it is": every record is checked as new.
 
 from __future__ import annotations
 
-import contextvars
 import os
 from typing import Any
 
 from sqlalchemy import text
 
+from .change_target import change_target
 from .domain_validation_utils import validation_error
 from .required_fields import _field_of, _walk, came_from_another_system, is_blank
 
@@ -59,7 +59,7 @@ VALUE_RIGHTS = "oan-value-rights"
 CHANGE_ROLES = "oan-change-roles"
 
 # The id of the record the change request being created is for; None outside one.
-_change_target: contextvars.ContextVar = contextvars.ContextVar("da_change_target", default=None)
+_change_target = change_target
 
 
 class ChangeTargetMixin:
@@ -162,8 +162,8 @@ def request_problem(
         if rule["open"] is not None and not is_blank(value) and str(value) not in rule["open"] \
                 and not (roles & rule["roles"]):
             return (
-                f"{rule['label']}: only an administrator can give this position ({value}). "
-                "Choose another position, or ask an administrator to register this person."
+                f"{rule['label']}: only an administrator can give this designation ({value}). "
+                "Choose another designation, or ask an administrator to register this person."
             )
     return None
 
