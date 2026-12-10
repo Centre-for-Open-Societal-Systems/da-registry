@@ -153,6 +153,15 @@ class JoinedAfterBirthTests(unittest.TestCase):
             asyncio.run(Service._validate_joined_after_birth({"joined_date": "2015-09-11"}))  # no record to read
             read.assert_not_awaited()
 
+    def test_a_birth_sent_as_month_and_year_is_not_mixed_with_the_stored_full_date(self):
+        stored = {"birth_date": "1990-05-01", "joined_date": "2015-09-11"}
+        read = mock.AsyncMock(side_effect=lambda target, fields: {f: stored[f] for f in fields if f in stored})
+        with mock.patch.object(staff, "stored_values", read):
+            with self.assertRaises(G2PRegistryException):
+                asyncio.run(Service._validate_joined_after_birth(
+                    {"internal_record_id": "rec-1", "birth_month_ec": 4, "birth_year_ec": 2010}))
+            self.assertNotIn("birth_date", read.await_args.args[1])
+
     def test_the_form_pickers_bound_each_other(self):
         from test_staff_register import IDENTITY, SERVICE, widget
 

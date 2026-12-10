@@ -172,6 +172,19 @@ class TestJoinedAfterBirthOnSave(unittest.TestCase):
         with self.assertRaises(G2PRegistryException):
             self.check(record, {"joined_date": "2015-09-11"})
 
+    def test_a_birth_sent_as_month_and_year_is_not_mixed_with_the_stored_full_date(self):
+        # Tahsas 2010 EC is December 2017: after the stored joining date, whatever the old birth_date said.
+        import asyncio
+        from unittest import mock
+
+        stored = {"birth_date": "1990-05-01", "joined_date": "2015-09-11"}
+        read = mock.AsyncMock(side_effect=lambda record, fields: {f: stored[f] for f in fields if f in stored})
+        with mock.patch.object(Service, "_stored_values", read):
+            with self.assertRaises(G2PRegistryException):
+                asyncio.run(Service._validate_joined_after_birth({"internal_record_id": "r1", "birth_month_ec": 4, "birth_year_ec": 2010}))
+            self.assertNotIn("birth_date", read.await_args.args[1])
+            asyncio.run(Service._validate_joined_after_birth({"internal_record_id": "r1", "birth_month_ec": 4, "birth_year_ec": 1982}))
+
     def test_a_record_without_either_date_reads_nothing(self):
         read = self.check({"internal_record_id": "r1", "email": "a@b.org"}, {})
         read.assert_not_awaited()

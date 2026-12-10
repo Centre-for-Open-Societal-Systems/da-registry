@@ -223,7 +223,7 @@ The first call creates the submission and the DA record:
   "section_payload": [{
     "edit_action": "ADD", "internal_record_id": "", "link_internal_record_id": "",
     "prefix": "DR", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
-    "foundational_id": "889065919921", "gender": "FEMALE", "marital_status": "MARRIED",
+    "foundational_id": "9311889065919921", "gender": "FEMALE", "marital_status": "MARRIED",
     "birth_month_ec": 4, "birth_year_ec": 1987
   }]
 }
@@ -463,7 +463,7 @@ An empty list means no match. A match looks like this:
 
 ```json
 [{"internal_record_id": "089127e9-e914-4981-965c-89d0e7b3b5b8", "match_score": 100.0,
-  "field_matches": {"foundational_id": {"incoming": "960214350002", "candidate": "960214350002",
+  "field_matches": {"foundational_id": {"incoming": "9311960214350002", "candidate": "9311960214350002",
                                          "similarity": 1.0, "match_type": "EXACT"}}}]
 ```
 
@@ -519,7 +519,7 @@ request_payload: {"subject_register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90",
 {"internal_record_id": "0cafd44c-bf23-4d4b-aad2-67d4672f5456",
  "functional_record_id": "DA-5187236562",
  "record_status": "ACTIVE", "record_name": "Selam Tesfaye Gebru",
- "foundational_id": "889065919921", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
+ "foundational_id": "9311889065919921", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
  "prefix": "DR", "gender": "FEMALE", "marital_status": "MARRIED", "birth_month_ec": 4, "birth_year_ec": 1987,
  "mobile_number": "0913919921", "email": "selam.9921@example.org",
  "education_level": "DEGREE", "specialisation": "CROP_PRODUCTION", "position": "DEVELOPMENT_AGENT",
@@ -545,7 +545,7 @@ returns events in order: `request_created`, `stage_started`,
 ```
 POST /register-data/search_in_a_register
 request_payload: {"register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90"}
-pagination_request: {"current_page": 1, "page_size": 20, "search_text": "889065919921", "sort_by": "", "filter_by": ""}
+pagination_request: {"current_page": 1, "page_size": 20, "search_text": "9311889065919921", "sort_by": "", "filter_by": ""}
 ```
 
 `search_text` matches DA-ID, Fayda ID, names, phone and email; send `""` to

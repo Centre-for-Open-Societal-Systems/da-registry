@@ -227,6 +227,9 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         if not any(field in record for field in BIRTH_AND_JOINING_FIELDS):
             return
         missing = [field for field in BIRTH_AND_JOINING_FIELDS if field not in record]
+        if "birth_date" in missing and ("birth_month_ec" in record or "birth_year_ec" in record):
+            # The birth sent as month and year replaces a stored full date: compare with what was sent.
+            missing.remove("birth_date")
         stored = await G2PRegisterDomainServiceDA._stored_values(record, missing) if missing else {}
         message = joined_before_birth({**stored, **record})
         if message:
