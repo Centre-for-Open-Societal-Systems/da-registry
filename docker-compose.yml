@@ -140,8 +140,6 @@ services:
       - "${KEYCLOAK_PORT:-8090}:8080"
     volumes:
       - ./docker/local-dev/keycloak-realm-staff.json:/opt/keycloak/data/import/staff-realm.json:ro
-      # OAN staff sign-in page.
-      - ./docker/local-dev/keycloak-theme/oan:/opt/keycloak/themes/oan:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
       interval: 10s

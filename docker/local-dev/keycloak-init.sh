@@ -350,10 +350,6 @@ echo "[keycloak-init] Pointing the realm's email at the local mail catcher (${KE
 "${KCADM}" update "realms/${KEYCLOAK_REALM}" \
   -s "smtpServer={\"host\":\"${KEYCLOAK_SMTP_HOST:-mailpit}\",\"port\":\"${KEYCLOAK_SMTP_PORT:-1025}\",\"from\":\"noreply@da-registry.local\",\"fromDisplayName\":\"DA registry (local)\",\"auth\":\"false\",\"ssl\":\"false\",\"starttls\":\"false\"}"
 
-# The OAN sign-in page and account console logo (docker/local-dev/keycloak-theme). Set on every run, like the mail settings.
-echo "[keycloak-init] Applying the OAN theme ..."
-"${KCADM}" update "realms/${KEYCLOAK_REALM}" -s loginTheme=oan -s accountTheme=oan -s rememberMe=true
-
 echo "[keycloak-init] Ensuring OIDC clients in realm '${KEYCLOAK_REALM}' ..."
 
 # IAM Staff Portal API — confidential client used for the browser SSO code flow.
