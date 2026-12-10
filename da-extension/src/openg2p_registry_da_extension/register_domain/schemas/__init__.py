@@ -1,3 +1,4 @@
 from .da import G2PIntakeFormSchemaDA, G2PRegisterHistorySchemaDA, G2PRegisterSchemaDA
 from .qualification import G2PIntakeFormSchemaQualification, G2PRegisterHistorySchemaQualification, G2PRegisterSchemaQualification
 from .dependent import G2PIntakeFormSchemaDependent, G2PRegisterHistorySchemaDependent, G2PRegisterSchemaDependent
+from .staff import G2PIntakeFormSchemaStaff, G2PRegisterHistorySchemaStaff, G2PRegisterSchemaStaff

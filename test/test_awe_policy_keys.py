@@ -42,7 +42,9 @@ def test_registry_bindings_join_the_awe_policies():
     stages = {sid: (pid, int(order)) for sid, pid, order in re.findall(
         rf"\('({UUID})', '({UUID})', (\d+), '", text(AWE / "20_approval_stage.sql"))}
     rules = re.findall(rf"\('({UUID})', '({UUID})', 'user', '", text(AWE / "30_approver_rule.sql"))
-    assert len(registers) == 3 and len(forms) == 1 and len(bindings) == 2
+    # DA, its two child registers and Staff; the DA form and the Staff form. The bindings read here are the DA
+    # register's (awe-integration); Staff's are in zz-staff and name the same two policies for now.
+    assert len(registers) == 4 and len(forms) == 2 and len(bindings) == 2
     assert len(policies) == 2 and len(stages) == 4 and len(rules) == 8
 
     by_key = {key: (status, artifact) for key, status, artifact in policies.values()}

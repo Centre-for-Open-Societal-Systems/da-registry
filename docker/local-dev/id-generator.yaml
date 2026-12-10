@@ -20,3 +20,5 @@ id_generator:
   id_types:
     da:
       id_length: 10
+    staff:
+      id_length: 10

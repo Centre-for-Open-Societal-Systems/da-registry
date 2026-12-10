@@ -57,7 +57,7 @@ class NewRecordTests(unittest.TestCase):
     def test_a_supervisor_cannot_register_anyone_above_that(self):
         for position in ("SUPERVISOR", "COMMUNICATION_OFFICER", "EXECUTIVE_OFFICER", "ADMIN"):
             message = problem({"position": position}, SUPERVISOR)
-            self.assertIn("only an administrator can give this position", message, position)
+            self.assertIn("only an administrator can give this designation", message, position)
             self.assertIn(position, message)
 
     def test_an_administrator_registers_anyone(self):
