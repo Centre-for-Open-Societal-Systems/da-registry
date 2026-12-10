@@ -4,7 +4,9 @@
 -- section as a table with "Add record", like the education & professional
 -- records (80_qualification_list.sql). A row is the family member's name, the
 -- relationship to the DA (Master Data list DA_RELATIONSHIP) and, optionally,
--- the date of birth. A DA may have none.
+-- the date of birth. A DA may have none, and at most one Father and one
+-- Mother (DA-603: oan-once-per-record on the relationship column, read by
+-- g2p_register_domain_service_dependent.py).
 --
 -- Whether a dependent was verified is DA Services' matter: it sends a
 -- dependent to the registry once it is approved there, so the registry keeps
@@ -39,6 +41,7 @@ jsonb_build_object(
       jsonb_build_object('widget','text','column-key','member_name','widget-type','input','widget-label','Family Member Name','widget-readonly',false,'widget-required',true,'widget-data-path','member_name',
         'widget-data-validation', jsonb_build_object('maxLength', 300)),
       jsonb_build_object('widget','select','column-key','relationship','widget-type','input','widget-label','Relationship','widget-readonly',false,'widget-required',true,'widget-data-path','relationship',
+        'oan-once-per-record', jsonb_build_array('REL_FATHER', 'REL_MOTHER'),
         'widget-data-source', jsonb_build_object('type','api','method','POST','params',jsonb_build_object('page_size',500,'attribute_id','DA_RELATIONSHIP'),'service','attributes','endpoint','values','labelKey','value_display','valueKey','value_id')),
       jsonb_build_object('widget','date','column-key','date_of_birth','widget-type','input','widget-label','Date Of Birth','widget-readonly',false,'widget-required',false,'widget-data-path','date_of_birth',
         'widget-data-format', jsonb_build_object('calendar', 'ethiopic', 'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),

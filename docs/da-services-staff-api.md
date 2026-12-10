@@ -127,7 +127,7 @@ registry shows up without a Frappe change. Today the DA form has six sections, i
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Position and reporting: **`position`**, `specialisation`, `joined_date`, `reports_to` (§2.3c) |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
-| `da_dependent_section_06` | Family members / dependents: a list, may be empty (§2.3b) |
+| `da_dependent_section_06` | Family members / dependents: a list, may be empty, with at most one Father and one Mother (§2.3b) |
 | `da_location_section_03` | **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`. How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele") |
 
 Drop-down codes (send the code, not the label):
@@ -297,7 +297,7 @@ register id as `section_register_id` and the person's `internal_record_id` as
 | `section_id` | `section_register_id` | Fields (required in **bold**) |
 |---|---|---|
 | `da_qualification_section_05` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fa0` | **`education_level`**, **`passout_year`** (Ethiopian calendar year, 1950 to this year), `certificates` (up to 3 files, 2 MB each) |
-| `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name), **`relationship`** (`DA_RELATIONSHIP`), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
+| `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name), **`relationship`** (`DA_RELATIONSHIP`; at most one `REL_FATHER` and one `REL_MOTHER` per DA), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
 
 ```json
 {
@@ -315,7 +315,9 @@ register id as `section_register_id` and the person's `internal_record_id` as
 ```
 
 Send one record per item in `section_payload`; `UPDATE` with the record's own
-`internal_record_id` changes one, `DELETE` removes it.
+`internal_record_id` changes one, `DELETE` removes it. A save of a list section
+replaces the submission's list for that section: a saved record left out of
+`section_payload` is deleted, so send the whole list.
 
 **Certificates** of a record are a list of at most three files. A new file goes
 inline as `{"__type": "File", "name": "degree.pdf", "type": "application/pdf",
@@ -329,7 +331,12 @@ send a certificate only once DA Services has verified it, and name the file
 after the certificate.
 
 **Dependents** have no status in the registry; send one once DA Services has
-approved it.
+approved it. A DA has at most one Father (`REL_FATHER`) and one Mother
+(`REL_MOTHER`). A save or change request that would give a second one answers
+`response_status: ERROR` with `Family members / dependents: a development agent
+can have only one Father. Edit the Father already in the list instead of adding
+another.` To replace a parent, send an `UPDATE` of the saved record, or a
+`DELETE` of it and an `ADD` in the same change request.
 
 **Photo**: upload the image first (`POST /documents/upload_documents`, bucket
 `documents`; PNG, JPG or WEBP up to 5 MB) and send the returned `document_id`
@@ -621,7 +628,8 @@ An education record or a dependent is a change request on its
 list section (§2.3b): `section_id` and `section_register_id` of the list,
 `internal_record_id` of the DA, and in `change_payload` the record with
 `edit_action` `ADD` (with `link_internal_record_id` = the DA),
-`UPDATE` or `DELETE` (with the record's own `internal_record_id`).
+`UPDATE` or `DELETE` (with the record's own `internal_record_id`). A change
+request that would give the DA a second Father or Mother is refused (§2.3b).
 
 Response (trimmed):
 

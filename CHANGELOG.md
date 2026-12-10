@@ -58,6 +58,9 @@ the git log and the pull requests.
   each other), on save, submit and change request, in a file import and in a DA Services push (listed as
   `INVALID_FIELD`). With only the month and year of birth it is compared by Ethiopian month, or by year when only the
   year is known. No minimum age.
+- DA-603: a DA has at most one Father and one Mother among its family members / dependents (`REL_FATHER`,
+  `REL_MOTHER`; `oan-once-per-record` on the relationship column). The rule applies on form save and submit and on
+  change requests from the staff portal and DA Services. A DA that already has two is not blocked from other changes.
 
 ### Removed
 
