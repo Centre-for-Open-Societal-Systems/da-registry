@@ -70,8 +70,9 @@ can be accepted or replaced.
 | U5 | widget `oan-file-list-cell`, key `oan-file-rules`; `dialog-table` registered over upstream's | `FileListCellWidget.tsx`, `RecordFilesTableWidget.tsx`, `80_qualification_list.sql`; API `g2p_register_domain_service_qualification.py` | several certificates in one table cell, with type and size limits, listed with a View button | the table's popup drops `widget-data-options` for its cells, and a cell holds one file | file limits on table cells |
 | U6 | `header-section` registered over upstream's, `widget-variant: oan-profile-photo` | `ProfilePhotoWidget.tsx`, `60_profile_photo.sql` | the profile photo with its upload rules | upstream uploads a section's photo only for `header-section` | a photo widget |
 | U7 | key `oan-optional-on-import` | `required_fields.py` | a field required on the form, optional in a file import or a push | the metadata has one required flag for every channel | not used by DA today |
+| U8 | `parent-lookup` registered over upstream's; `RecordFilesTableWidget` hands the table the file column as `parent-lookup` with `widget-variant: oan-file-list-cell`; key `nameMaxLength` in `oan-file-rules` | `register.ts`, `RecordFilesTableWidget.tsx`, `FileNamesCell.tsx`, `FileListCellWidget.tsx`; API `check_title` | each certificate has a name (`title`, required for a new file); the Education table shows the names instead of "Attached" | the table draws a cell as text except a select or a `parent-lookup`, so only a `parent-lookup` cell can be our widget. The variant is told apart by the widget id: the dialog field is `…-dlg-<n>-…`, a table cell `…-view-row-…` and reads the row's value from `widget-data-default` (DialogTableWidget at the pinned commit). Every other `parent-lookup` is upstream's | a cell widget per column in the table; breaks quietly if upstream changes these ids (re-check on upgrade) |
 
-On every platform version bump, open the DA form and check U1 to U6 (the
+On every platform version bump, open the DA form and check U1 to U6 and U8 (the
 re-check list in section 4, step 4).
 
 ## 4. Re-check on upgrade

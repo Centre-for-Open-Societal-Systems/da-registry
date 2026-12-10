@@ -1,8 +1,9 @@
 import { createElement } from 'react';
-import { HeaderSectionWidget, widgetRegistry } from '@openg2p/registry-widgets';
+import { HeaderSectionWidget, ParentLookupWidget, widgetRegistry } from '@openg2p/registry-widgets';
 import { FileListCellWidget } from './FileListCellWidget';
+import { FileNamesCell } from './FileNamesCell';
 import { GeoByPositionWidget } from './GeoByPositionWidget';
-import { RecordFilesTableWidget } from './RecordFilesTableWidget';
+import { FILE_LIST_CELL, RecordFilesTableWidget } from './RecordFilesTableWidget';
 import { ReportsToWidget } from './ReportsToWidget';
 import { SelectByRightWidget } from './SelectByRightWidget';
 import { PROFILE_PHOTO_VARIANT, ProfilePhotoWidget } from './ProfilePhotoWidget';
@@ -29,9 +30,30 @@ widgetRegistry.register({ widget: 'header-section', component: HeaderSectionOrVa
 widgetRegistry.register({ widget: 'oan-file-list-cell', component: FileListCellWidget as never });
 
 // The platform's table shows a row's files as the text "Attached". The same
-// table, with the rows' files listed under it and a View button each; a table
-// without a file column is upstream's, unchanged. See RecordFilesTableWidget.
+// table, with the rows' files listed under it and a View button each, and a
+// starred label while the table is required (the platform shows none); a table
+// without a file column or a require action is upstream's, unchanged. See
+// RecordFilesTableWidget.
 widgetRegistry.register({ widget: 'dialog-table', component: RecordFilesTableWidget as never });
+
+// The table draws a cell as text unless it is a select (drawn without the
+// registry) or a parent-lookup, so RecordFilesTableWidget hands the table the
+// file column as a parent-lookup with widget-variant "oan-file-list-cell". Its
+// "Add record" dialog field has the id "<table>-dlg-<n>-<column>" and gets the
+// file list; a table cell ("<table>-view-row-<n>-col-<column>") gets the files'
+// names, read-only, as does any other id. Every other parent-lookup is
+// upstream's widget, unchanged.
+const DIALOG_FIELD_ID = /-dlg-\d+-/;
+
+function ParentLookupOrFileList(props: Props) {
+    if (props.config['widget-variant'] === FILE_LIST_CELL) {
+        const inDialog = DIALOG_FIELD_ID.test(String(props.config['widget-id'] ?? ''));
+        return createElement((inDialog ? FileListCellWidget : FileNamesCell) as never, props);
+    }
+    return createElement(ParentLookupWidget, props as never);
+}
+
+widgetRegistry.register({ widget: 'parent-lookup', component: ParentLookupOrFileList });
 
 // Position: the platform's select, without the positions the signed-in user
 // may not give (a supervisor registers development agents, an administrator
@@ -65,7 +87,7 @@ if (typeof document !== 'undefined' && !document.getElementById(DIALOG_CALENDAR_
 // and email columns together. A section gives every label half of its row, so
 // the address box started in the middle of the section, away from the boxes
 // above it, and kept the platform's 180px, which shows about 16 characters of
-// a 100-character address. Here the label is as wide as a label in the phone
+// a 200-character address. Here the label is as wide as a label in the phone
 // column (a quarter of the row, less the 40px each column keeps to its
 // divider), and the box runs from there to the end of the row. Narrow screens
 // stack label and box, as the platform does.

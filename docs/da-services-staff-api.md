@@ -123,11 +123,11 @@ registry shows up without a Frappe change. Today the DA form has six sections, i
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
-| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits), **`gender`**, `marital_status`, **`birth_month_ec`** (1–13), **`birth_year_ec`** (EC, not in the future) |
-| `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 100 characters) |
+| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status`, **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
+| `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Position and reporting: **`position`**, `specialisation`, `joined_date`, `reports_to` (§2.3c) |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
-| `da_dependent_section_06` | Family members / dependents: a list, may be empty (§2.3b) |
+| `da_dependent_section_06` | Family members / dependents: a list, may be empty, with at most one Father and one Mother (§2.3b) |
 | `da_location_section_03` | **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`. How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele") |
 
 Drop-down codes (send the code, not the label):
@@ -223,7 +223,7 @@ The first call creates the submission and the DA record:
   "section_payload": [{
     "edit_action": "ADD", "internal_record_id": "", "link_internal_record_id": "",
     "prefix": "DR", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
-    "foundational_id": "889065919921", "gender": "FEMALE", "marital_status": "MARRIED",
+    "foundational_id": "9311889065919921", "gender": "FEMALE", "marital_status": "MARRIED",
     "birth_month_ec": 4, "birth_year_ec": 1987
   }]
 }
@@ -267,8 +267,8 @@ The identity section is also refused when the Fayda ID already belongs to
 another DA, so the user learns it before the form goes to approval:
 
 ```
-REQ-VAL-001  Fayda ID 860312139936 is already registered as DA-9298471467.
-REQ-VAL-001  Fayda ID 412345678901 is already in submission 2026OCT05-091557.
+REQ-VAL-001  Fayda ID 9311860312139936 is already registered as DA-9298471467.
+REQ-VAL-001  Fayda ID 9311412345678901 is already in submission 2026OCT05-091557.
 ```
 
 Saving the same submission again with its own Fayda ID is fine.
@@ -296,8 +296,8 @@ register id as `section_register_id` and the person's `internal_record_id` as
 
 | `section_id` | `section_register_id` | Fields (required in **bold**) |
 |---|---|---|
-| `da_qualification_section_05` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fa0` | **`education_level`**, **`passout_year`** (Ethiopian calendar year, 1950 to this year), `certificates` (up to 3 files, 2 MB each) |
-| `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name), **`relationship`** (`DA_RELATIONSHIP`), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
+| `da_qualification_section_05` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fa0` | **`education_level`**, **`passout_year`** (Ethiopian calendar year, 1950 to this year), `certificates` (up to 3 files, 2 MB each, each with a name: `title`) |
+| `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name), **`relationship`** (`DA_RELATIONSHIP`; at most one `REL_FATHER` and one `REL_MOTHER` per DA), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
 
 ```json
 {
@@ -315,21 +315,38 @@ register id as `section_register_id` and the person's `internal_record_id` as
 ```
 
 Send one record per item in `section_payload`; `UPDATE` with the record's own
-`internal_record_id` changes one, `DELETE` removes it.
+`internal_record_id` changes one, `DELETE` removes it. A save of a list section
+replaces the submission's list for that section: a saved record left out of
+`section_payload` is deleted, so send the whole list.
 
-**Certificates** of a record are a list of at most three files. A new file goes
-inline as `{"__type": "File", "name": "degree.pdf", "type": "application/pdf",
-"size": 12345, "lastModified": 0, "data": "<base64>"}`; the registry stores it
-(PDF, JPG, PNG or WebP, up to 2 MB) and keeps `[{"document_id": "...", "name": "degree.pdf"}]`.
-A file uploaded first with `/documents/upload_documents` and sent as
-`{"document_id", "name"}` must exist and passes the same type and size check.
-To keep a saved file send it back as it was read. The registry keeps the file
-only: a certificate's issuer, dates and verification stay in DA Services, so
-send a certificate only once DA Services has verified it, and name the file
-after the certificate.
+**Certificates** of a record are a list of at most three files. Each file has a
+name, `title` ("BSc degree certificate"), up to 100 characters; names need not
+differ. A new file goes inline as `{"__type": "File", "name": "degree.pdf",
+"type": "application/pdf", "size": 12345, "lastModified": 0, "data": "<base64>",
+"title": "BSc degree certificate"}`; the registry stores it (PDF, JPG, PNG or
+WebP, up to 2 MB) and keeps `[{"document_id": "...", "name": "degree.pdf",
+"title": "BSc degree certificate"}]`. `name` stays the file's own name (its type
+is read from it). A file uploaded first with `/documents/upload_documents` and
+sent as `{"document_id", "name", "title"}` must exist and passes the same type
+and size check. To keep a saved file send it back as it was read; a new `title`
+on it renames it. The registry keeps the file and its name only: a
+certificate's issuer, dates and verification stay in DA Services, so send a
+certificate only once DA Services has verified it.
+
+Changed on 10 Dec 2026: `title` is **required** for each new file, inline or by
+a `document_id` the record does not carry yet. Without it, or with more than
+100 characters, the save or change request answers `response_status: ERROR`
+with `Certificates & documents: enter a name for degree.pdf, for example BSc
+degree certificate.` A file saved before this date may have no `title`; sent
+back as it was read it is accepted.
 
 **Dependents** have no status in the registry; send one once DA Services has
-approved it.
+approved it. A DA has at most one Father (`REL_FATHER`) and one Mother
+(`REL_MOTHER`). A save or change request that would give a second one answers
+`response_status: ERROR` with `Family members / dependents: a development agent
+can have only one Father. Edit the Father already in the list instead of adding
+another.` To replace a parent, send an `UPDATE` of the saved record, or a
+`DELETE` of it and an `ADD` in the same change request.
 
 **Photo**: upload the image first (`POST /documents/upload_documents`, bucket
 `documents`; PNG, JPG or WEBP up to 5 MB) and send the returned `document_id`
@@ -356,7 +373,7 @@ own id as `section_register_id` (like the contact section):
 |---|---|
 | **`position`** | A `DA_POSITION` code. Required. |
 | `specialisation` | A `DA_SPECIALISATION` code. **Required** when the position is `DEVELOPMENT_AGENT` or `SENIOR_DA`. For any other position the form hides it and the registry empties it. |
-| `joined_date` | `YYYY-MM-DD`, not in the future. Optional. |
+| `joined_date` | `YYYY-MM-DD`, not in the future, after the date of birth (by day with `birth_date`, else by Ethiopian month, or year when only `birth_year_ec` is known). A change of either date alone is checked against the stored other one. Optional. |
 | `reports_to` | The DA-ID of the person this one reports to, for example `DA-4071727521`. **Required** for every position but `ADMIN`, on a form, in a file import and in a push: a file row or a push without it, or with a DA-ID no one has, is refused and stays in the exceptions list (§4 of the push contract); it does not go to approval. For `ADMIN` the registry empties it. |
 
 **Who may give a position.** For now any position may be given and changed
@@ -456,7 +473,7 @@ An empty list means no match. A match looks like this:
 
 ```json
 [{"internal_record_id": "089127e9-e914-4981-965c-89d0e7b3b5b8", "match_score": 100.0,
-  "field_matches": {"foundational_id": {"incoming": "960214350002", "candidate": "960214350002",
+  "field_matches": {"foundational_id": {"incoming": "9311960214350002", "candidate": "9311960214350002",
                                          "similarity": 1.0, "match_type": "EXACT"}}}]
 ```
 
@@ -512,7 +529,7 @@ request_payload: {"subject_register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90",
 {"internal_record_id": "0cafd44c-bf23-4d4b-aad2-67d4672f5456",
  "functional_record_id": "DA-5187236562",
  "record_status": "ACTIVE", "record_name": "Selam Tesfaye Gebru",
- "foundational_id": "889065919921", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
+ "foundational_id": "9311889065919921", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
  "prefix": "DR", "gender": "FEMALE", "marital_status": "MARRIED", "birth_month_ec": 4, "birth_year_ec": 1987,
  "mobile_number": "0913919921", "email": "selam.9921@example.org",
  "education_level": "DEGREE", "specialisation": "CROP_PRODUCTION", "position": "DEVELOPMENT_AGENT",
@@ -538,7 +555,7 @@ returns events in order: `request_created`, `stage_started`,
 ```
 POST /register-data/search_in_a_register
 request_payload: {"register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90"}
-pagination_request: {"current_page": 1, "page_size": 20, "search_text": "889065919921", "sort_by": "", "filter_by": ""}
+pagination_request: {"current_page": 1, "page_size": 20, "search_text": "9311889065919921", "sort_by": "", "filter_by": ""}
 ```
 
 `search_text` matches DA-ID, Fayda ID, names, phone and email; send `""` to
@@ -621,7 +638,8 @@ An education record or a dependent is a change request on its
 list section (§2.3b): `section_id` and `section_register_id` of the list,
 `internal_record_id` of the DA, and in `change_payload` the record with
 `edit_action` `ADD` (with `link_internal_record_id` = the DA),
-`UPDATE` or `DELETE` (with the record's own `internal_record_id`).
+`UPDATE` or `DELETE` (with the record's own `internal_record_id`). A change
+request that would give the DA a second Father or Mother is refused (§2.3b).
 
 Response (trimmed):
 

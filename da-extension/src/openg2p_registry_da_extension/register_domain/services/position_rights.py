@@ -51,7 +51,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from .change_target import change_target
+from .change_target import change_deleted, change_target
 from .domain_validation_utils import validation_error
 from .required_fields import _field_of, _walk, came_from_another_system, is_blank
 
@@ -64,15 +64,28 @@ _change_target = change_target
 
 class ChangeTargetMixin:
     """Placed ahead of the platform's change request service: remembers which
-    record a change request is for while it is created, for check() below."""
+    record a change request is for while it is created, for check() below, and
+    the ids of the table rows it deletes (change_deleted)."""
 
     async def create_change_request(self, change_request_request_payload, *args, **kwargs):
         target = str(getattr(change_request_request_payload, "internal_record_id", None) or "")
+        items = getattr(change_request_request_payload, "change_payload", None) or []
+        deleted = frozenset(
+            str(_item_value(item, "internal_record_id") or "")
+            for item in items
+            if _item_value(item, "edit_action") == "DELETE"
+        ) - {""}
         token = _change_target.set(target)
+        deleted_token = change_deleted.set(deleted)
         try:
             return await super().create_change_request(change_request_request_payload, *args, **kwargs)
         finally:
+            change_deleted.reset(deleted_token)
             _change_target.reset(token)
+
+
+def _item_value(item: Any, key: str) -> Any:
+    return item.get(key) if isinstance(item, dict) else getattr(item, key, None)
 
 
 def field_rules(sections: list) -> dict[str, dict]:

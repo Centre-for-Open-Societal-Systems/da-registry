@@ -9,7 +9,9 @@ use the DA register's service or its rules (validation_rules.py), so a change
 to a DA rule changes nothing for Staff, and the other way round. What is
 shared is not a rule of either register: raising a validation error, reading
 a date, the Ethiopian calendar, and the reader of required fields, which
-checks a record against the register's own form (register metadata).
+checks a record against the register's own form (register metadata). The one
+rule both use is that the joining date comes after the birth
+(domain_validation_utils.joined_before_birth).
 
 The Work location follows the designation (the "oan-location-depth" rule of
 the Staff form, read by location_depth.py): none for a designation that has
@@ -42,7 +44,7 @@ from sqlalchemy import text
 from ...geo_codes import GEO_NAME_KEYS, geo_codes
 from . import location_depth
 from .change_target import change_target
-from .domain_validation_utils import as_int, parse_date, validation_error
+from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
 from .required_fields import condition_fields, describe, hidden_fields, is_blank, load_sections, problems
 
@@ -67,7 +69,7 @@ PHONE_LABELS = {"mobile_number": "Phone number", "telegram_number": "Telegram nu
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # The same limit as the Home address box on the form.
-HOME_ADDRESS_MAX = 100
+HOME_ADDRESS_MAX = 200
 
 # The earliest year of birth the form accepts, in the Ethiopian calendar.
 MIN_BIRTH_YEAR_EC = 1920
@@ -196,6 +198,7 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             self._validate_birth_ec(record)
             self._validate_joined_date(record)
             context = await self._condition_context(record, sections)
+            await self._validate_joined_after_birth(record)
             self._clear_hidden_fields(record, sections, context)
             self._fit_location(record, sections, context)
             self._validate_required(record, sections, context)
@@ -381,6 +384,23 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             return
         registered, other = await find_fayda_owner(str(fayda_id), str(record.get("internal_record_id") or ""))
         message = fayda_duplicate_message(str(fayda_id), registered, other)
+        if message:
+            validation_error(message)
+
+    @staticmethod
+    async def _validate_joined_after_birth(record: dict) -> None:
+        """The joining date comes after the birth. A section save or a change
+        request may carry only one of them; the other is read from the stored
+        record."""
+        if not any(field in record for field in BIRTH_AND_JOINING_FIELDS):
+            return
+        missing = [field for field in BIRTH_AND_JOINING_FIELDS if field not in record]
+        if "birth_date" in missing and ("birth_month_ec" in record or "birth_year_ec" in record):
+            # The birth sent as month and year replaces a stored full date: compare with what was sent.
+            missing.remove("birth_date")
+        target = change_target.get() or str(record.get("internal_record_id") or "")
+        stored = await stored_values(target, missing) if missing and target else {}
+        message = joined_before_birth({**stored, **record})
         if message:
             validation_error(message)
 

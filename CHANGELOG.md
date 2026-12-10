@@ -51,6 +51,21 @@ the git log and the pull requests.
 - db-seed pins openg2p-data `15e18cb` (the merge of its PR #92; was `34b2394`), the first develop commit with every
   list the forms name (`STAFF_DEPARTMENT`, `STAFF_POSITION`, `DA_MARITAL_STATUS`, `DA_RELATIONSHIP`). The pin feeds
   the sample DAs and the theme, which are unchanged; Master Data gets its lists from the Commons seed.
+- DA-601: the home address takes up to 200 characters (was 100), on the form and in the API, for DA and Staff.
+- DA-590: the Fayda ID (FAN) box on the DA and Staff forms keeps digits only, so a FAN typed or pasted the way the
+  card prints it (with spaces or dashes) is accepted. It still needs exactly 16 digits.
+- DA-598: the joining date must come after the date of birth, for DA and Staff: on the form (the two pickers bound
+  each other), on save, submit and change request, in a file import and in a DA Services push (listed as
+  `INVALID_FIELD`). With only the month and year of birth it is compared by Ethiopian month, or by year when only the
+  year is known. No minimum age.
+- DA-603: a DA has at most one Father and one Mother among its family members / dependents (`REL_FATHER`,
+  `REL_MOTHER`; `oan-once-per-record` on the relationship column). The rule applies on form save and submit and on
+  change requests from the staff portal and DA Services. A DA that already has two is not blocked from other changes.
+- Education: each certificate or document file of an education record has a name (`title`, up to 100 characters,
+  `nameMaxLength` in the column's `oan-file-rules`). In the "Add education record" dialog the name is typed first,
+  then "Add file"; a saved file's name can be changed. The Education table shows the names instead of "Attached".
+  The name is required for every new file, on the form and in the staff API (DA Services: send `title` with a new
+  file, see `docs/da-services-staff-api.md` §2.3b); files saved before have none and do not block a save.
 
 ### Removed
 

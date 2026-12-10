@@ -95,6 +95,17 @@ class TestDAServicesEnricher(unittest.TestCase):
         self.enrich(dict(MESSAGE, da=da), session=None)
         self.resolve.assert_called_once()
 
+    def test_a_joining_date_not_after_the_birth_is_refused_as_an_invalid_field(self):
+        # DA-598. Born in Yekatit 1986; 20 February 1994 is 13 Yekatit 1986.
+        from openg2p_registry_da_extension.register_domain.services.push_status import exception_type
+
+        message = dict(MESSAGE, da={**MESSAGE["da"], "joining_date": "1994-02-20"})
+        with self.assertRaisesRegex(ValueError, "Joining date: the date is on or before the date of birth") as ctx:
+            self.enrich(message, session=None)
+        self.assertEqual(exception_type(str(ctx.exception)), "INVALID_FIELD")
+        message = dict(MESSAGE, da={**MESSAGE["da"], "joining_date": "1994-03-10"})  # 1 Megabit 1986
+        self.assertEqual(self.enrich(message, session=None)["joined_date"], "1994-03-10")
+
     def test_source_defaults_to_web_intake(self):
         msg = {k: v for k, v in MESSAGE.items() if k != "source"}
         self.assertEqual(self.enrich(msg, session=None)["source"], "WEB_INTAKE")

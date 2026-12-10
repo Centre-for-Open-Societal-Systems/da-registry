@@ -6,7 +6,7 @@ from openg2p_registry_core.services import G2PRegisterDomainService
 from sqlalchemy import text
 
 from .choice_check import validate_choices
-from .domain_validation_utils import as_int, parse_date, validation_error
+from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
 from .fayda_uniqueness import duplicate_message, find_fayda_owner
 from . import location_depth, position_rights
@@ -33,7 +33,7 @@ _logger = logging.getLogger("g2p-register-domain-service")
 MIN_BIRTH_YEAR_EC = 1920
 
 # The same limit as the Home address box on the form (96_home_address.sql).
-HOME_ADDRESS_MAX = 100
+HOME_ADDRESS_MAX = 200
 
 
 class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
@@ -58,6 +58,7 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             self._validate_joined_date(record)
             self._validate_passout_year(record)
             context = await self._condition_context(record, sections)
+            await self._validate_joined_after_birth(record)
             self._clear_hidden_fields(record, sections, context)
             self._fit_location(record, sections, context)
             await position_rights.check(record, sections)
@@ -184,7 +185,8 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
     def _validate_birth_ec(record: dict) -> None:
         """Month / Year of Birth in the Ethiopian calendar: a real month, a
         4-digit year of 1920 or later (the limit the form states), not in the future. No
-        minimum age: the FSD sets none (decision of 28 Oct 2026)."""
+        minimum age: the FSD sets none (decision of 28 Oct 2026). The birth
+        comes before the joining date (_validate_joined_after_birth)."""
         if "birth_month_ec" not in record and "birth_year_ec" not in record:
             return
         month = as_int(record.get("birth_month_ec")) if "birth_month_ec" in record else None
@@ -214,6 +216,24 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         joined = parse_date(record.get("joined_date"))
         if joined is not None and joined > date.today():
             validation_error("Joining date: the date is in the future. Enter today or an earlier date.")
+
+    @staticmethod
+    async def _validate_joined_after_birth(record: dict) -> None:
+        """The joining date comes after the birth. A section save or a change
+        request carries only one of them (date of birth in the personal
+        details, joining date in Position and reporting); the other is read
+        from the stored record. Kept apart from the condition context, which
+        the required and hidden field checks read."""
+        if not any(field in record for field in BIRTH_AND_JOINING_FIELDS):
+            return
+        missing = [field for field in BIRTH_AND_JOINING_FIELDS if field not in record]
+        if "birth_date" in missing and ("birth_month_ec" in record or "birth_year_ec" in record):
+            # The birth sent as month and year replaces a stored full date: compare with what was sent.
+            missing.remove("birth_date")
+        stored = await G2PRegisterDomainServiceDA._stored_values(record, missing) if missing else {}
+        message = joined_before_birth({**stored, **record})
+        if message:
+            validation_error(message)
 
     @staticmethod
     def _validate_passout_year(record: dict) -> None:
@@ -298,6 +318,13 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             for field in condition_fields(schema)
             if field not in record and field.replace("_", "").isalnum()
         })
+        return await G2PRegisterDomainServiceDA._stored_values(record, wanted)
+
+    @staticmethod
+    async def _stored_values(record: dict, wanted: list[str]) -> dict:
+        """The stored values of these fields: from the register record a change
+        request is for, else from the record (register, then intake) with the
+        record's id. Empty when there is nothing to read."""
         if not wanted:
             return {}
         from .position_rights import _change_target

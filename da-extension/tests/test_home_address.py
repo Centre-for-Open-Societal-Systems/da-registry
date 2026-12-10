@@ -1,4 +1,4 @@
-"""Home address: optional, one line, up to 100 characters, on the form and in the API."""
+"""Home address: optional, one line, up to 200 characters, on the form and in the API."""
 
 import re
 import unittest
@@ -39,12 +39,24 @@ class RuleTests(unittest.TestCase):
     def test_exactly_the_limit_is_accepted(self):
         record = {"address_line_1": "a" * service.HOME_ADDRESS_MAX}
         check(record)
-        self.assertEqual(len(record["address_line_1"]), 100)
+        self.assertEqual(len(record["address_line_1"]), service.HOME_ADDRESS_MAX)
 
     def test_one_more_is_refused_with_a_message_that_says_what_to_do(self):
         with self.assertRaises(Exception) as raised:
-            check({"address_line_1": "a" * 101})
-        self.assertIn("Home address: use 100 characters or fewer", str(getattr(raised.exception, "detail", raised.exception)))
+            check({"address_line_1": "a" * (service.HOME_ADDRESS_MAX + 1)})
+        self.assertIn(
+            "Home address: use 200 characters or fewer (this one has 201).",
+            str(getattr(raised.exception, "detail", raised.exception)),
+        )
+
+    def test_the_limit_is_200(self):
+        # DA-601: 100 was too short for a full address.
+        self.assertEqual(service.HOME_ADDRESS_MAX, 200)
+
+    def test_a_150_character_address_is_accepted(self):
+        record = {"address_line_1": "a" * 150}
+        check(record)
+        self.assertEqual(len(record["address_line_1"]), 150)
 
 
 class SchemaAndFormTests(unittest.TestCase):

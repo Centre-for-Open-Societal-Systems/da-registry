@@ -129,6 +129,11 @@ class RefusalTests(unittest.TestCase):
         record = enrich(Department="Ministry of Agriculture", Designation="Minister", **{"Reports To (Staff ID)": ""})
         self.assertIsNone(record["reports_to"])
 
+    def test_a_joining_date_not_after_the_birth_is_refused(self):
+        # DA-598: by Ethiopian month, as the row has only the month and year of birth.
+        refused(self, "Joining date: the date is on or before the date of birth", **{"Joining Date": "1992-12-20"})
+        self.assertEqual(enrich(**{"Joining Date": "1993-01-09"})["joined_date"], "1993-01-09")
+
     def test_a_number_or_a_date_that_is_not_one_is_refused(self):
         refused(self, "Month of Birth (EC): 'April' is not a whole number.", **{"Month of Birth (EC)": "April"})
         refused(self, "Joining Date: 'last year' is not a date.", **{"Joining Date": "last year"})
