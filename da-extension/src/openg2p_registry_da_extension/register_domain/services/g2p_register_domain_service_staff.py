@@ -16,7 +16,13 @@ the Staff form, read by location_depth.py): none for a designation that has
 no Work location, and no deeper than the designation's level. It is fitted
 when a record is saved, with the stored designation when the record does not
 carry it, and again once a change request is in the register, because a change
-request applies only the fields it carries.
+request applies only the fields it carries. That second fitting only cuts
+back, so a change request that gives another designation is refused unless
+the Work location it carries, or else the stored one, goes down to the new
+designation's level. The form keeps the designation and the Work location in
+one section (10_staff_register.sql) for that reason: the platform lets a
+change request carry only the fields of its section, so the two can be sent
+together only from one section.
 
 One staff member per Fayda ID: a save (form, file import, change request) is
 refused when the Fayda ID already belongs to an active staff record or to a
@@ -125,11 +131,11 @@ async def find_fayda_owner(fayda_id: str, own_record_id: str) -> tuple[str | Non
 def fayda_duplicate_message(fayda_id: str, registered_id: str | None, other_reference: str | None) -> str | None:
     if registered_id:
         return (
-            f"Fayda ID {fayda_id} is already registered as {registered_id}. "
+            f"This Fayda ID is already registered as {registered_id}. "
             "Open that record instead of registering the staff member again."
         )
     if other_reference:
-        return f"Fayda ID {fayda_id} is already in submission {other_reference}, which is waiting for a decision."
+        return f"This Fayda ID is already in submission {other_reference}, which is waiting for a decision."
     return None
 
 
@@ -177,6 +183,7 @@ def _text(record: dict, field: str) -> str:
 
 class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
     async def validate_domain_attributes(self, records: list[dict]):
+        self._one_row_per_change_request(records)
         sections = await load_sections(STAFF_REGISTER_ID) if records else []
         for record in records:
             self._normalise_source(record)
@@ -192,11 +199,25 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             self._clear_hidden_fields(record, sections, context)
             self._fit_location(record, sections, context)
             self._validate_required(record, sections, context)
+            await self._location_reaches_new_designation(record, sections)
             await self._validate_reports_to(record)
             await self._check_fayda_unique(record)
             self._flatten_location(record)
 
     # ------------------------------------------------------------ validation --
+    @staticmethod
+    def _one_row_per_change_request(records: list[dict]) -> None:
+        """Every section of the Staff form holds one record, and a change
+        request is checked row by row: a second row could change the Work
+        location after the row that changed the designation was checked, and
+        the platform applies both. So a change request carries one row of
+        changes."""
+        if not change_target.get():
+            return
+        changed = [r for r in records if str(r.get("edit_action") or "") not in ("NO_CHANGE", "DELETE")]
+        if len(changed) > 1:
+            validation_error("A change request for a staff member carries one row of changes. Send the changes in one row.")
+
     @staticmethod
     def _normalise_source(record: dict) -> None:
         """Drop a blank source so an insert takes the column default and an
@@ -411,6 +432,40 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             validation_error(problem)
 
     @staticmethod
+    async def _location_reaches_new_designation(record: dict, sections: list) -> None:
+        """A change request that gives a registered staff member another
+        designation: the Work location the record will have (the one the
+        request carries, else the one the register holds) must go down to the
+        new designation's level. Nothing adds a missing level once the request
+        is approved (post_approve only cuts back), so the request is refused
+        here with the level to choose. A designation sent as the register has
+        it is not a change and is not checked."""
+        target = change_target.get()
+        rule = location_depth.find_rule(sections)
+        if not target or not rule:
+            return
+        field = location_depth.position_field(rule)
+        if is_blank(record.get(field)) or not field.replace("_", "").isalnum():
+            return
+        depth = location_depth.depth_for(rule, record)
+        if depth == location_depth.NONE:
+            return
+        keys = ("geo_lowest_level_value_id", "geo_code_hierarchy_json")
+        stored = await stored_values(target, [field, *keys])
+        if not stored or _text(stored, field) == _text(record, field):
+            return
+        # As fit_record reads it: the request's location when it carries one, else the stored one.
+        location = record if any(key in record for key in keys) else stored
+        chain = location_depth.chain_of(location.get("geo_code_hierarchy_json"))
+        if chain and not is_blank(location.get("geo_lowest_level_value_id")) and location_depth.cut(chain, depth):
+            return
+        level = location_depth.label(depth)
+        validation_error(
+            f"Work location: choose the {level}. The new designation needs a Work location down to the {level}; "
+            "send it with the designation."
+        )
+
+    @staticmethod
     def _flatten_location(record: dict) -> None:
         """The names and codes next to the Work location follow it: taken from
         the chain the record carries, emptied with the location."""
@@ -486,8 +541,10 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
         designation; {} when it fits already. Fields the form hides for the
         designation are emptied, the Work location is cut back to the
         designation's level (or emptied), and the names and codes next to it
-        follow. A location above the designation's level is left for the next
-        edit to complete."""
+        follow. A location above the designation's level is left as it is: a
+        change of designation that would cause it is refused when the request
+        is created (_location_reaches_new_designation, with one row of changes
+        per request), so only a record from before that check can have one."""
         changes: dict = {}
         for _name, schema, is_list in sections:
             if is_list:

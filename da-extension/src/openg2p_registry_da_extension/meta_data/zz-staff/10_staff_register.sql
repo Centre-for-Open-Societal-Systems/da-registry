@@ -3,7 +3,7 @@
 -- overlays there are not for this register.
 --
 -- The register stands on its own. Everything of it is written out here: the
--- register definition, the list / search / filter schema, the five sections of
+-- register definition, the list / search / filter schema, the four sections of
 -- the form, the record tab and the intake form. Nothing is read from the DA
 -- register's rows, so a change to the DA form changes nothing here, and a
 -- change here changes nothing for DA. (The form started as the form of a
@@ -1012,7 +1012,7 @@ ON CONFLICT ("section_id") DO UPDATE SET
     "section_weightage" = EXCLUDED."section_weightage", "section_ui_schema" = EXCLUDED."section_ui_schema";
 
 INSERT INTO "public"."g2p_register_sections" ("register_id","section_id","section_register_id","is_core_section","section_mnemonic","section_description","documents_required","no_of_verifications_required","is_list","section_weightage","section_ui_schema","cr_auto_approve_for_bene_portal","cr_auto_approve_for_agent_portal","cr_auto_approve_for_staff_portal","cr_auto_approve_for_partner") VALUES
-('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_service_section_02','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10',FALSE,'staff_service','Staff department, designation and reporting',FALSE,0,FALSE,25,
+('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_service_section_02','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10',FALSE,'staff_service','Staff department, designation, reporting and work location',FALSE,0,FALSE,45,
 $staff${
  "panels": [
   {
@@ -1121,23 +1121,7 @@ $staff${
    ],
    "panel-id": "staff_professional_row",
    "panel-orientation": "horizontal"
-  }
- ],
- "section-id": "staff_service",
- "section-title": "Designation and reporting",
- "section-editable": true
-}$staff$::jsonb,
-FALSE,FALSE,FALSE,FALSE)
-ON CONFLICT ("section_id") DO UPDATE SET
-    "is_core_section" = EXCLUDED."is_core_section", "section_mnemonic" = EXCLUDED."section_mnemonic",
-    "section_description" = EXCLUDED."section_description", "documents_required" = EXCLUDED."documents_required",
-    "no_of_verifications_required" = EXCLUDED."no_of_verifications_required", "is_list" = EXCLUDED."is_list",
-    "section_weightage" = EXCLUDED."section_weightage", "section_ui_schema" = EXCLUDED."section_ui_schema";
-
-INSERT INTO "public"."g2p_register_sections" ("register_id","section_id","section_register_id","is_core_section","section_mnemonic","section_description","documents_required","no_of_verifications_required","is_list","section_weightage","section_ui_schema","cr_auto_approve_for_bene_portal","cr_auto_approve_for_agent_portal","cr_auto_approve_for_staff_portal","cr_auto_approve_for_partner") VALUES
-('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_location_section_03','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10',FALSE,'staff_location','Staff work location',FALSE,0,FALSE,20,
-$staff${
- "panels": [
+  },
   {
    "panels": [
     {
@@ -1146,7 +1130,7 @@ $staff${
        "widget": "geo-hierarchy",
        "widget-id": "staff_geo_hierarchy",
        "widget-type": "input",
-       "widget-label": "Region, zone, woreda and kebele",
+       "widget-label": "Work location (region, zone, woreda and kebele)",
        "widget-required": false,
        "widget-data-path": {
         "value": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.geo_lowest_level_value_id",
@@ -1203,11 +1187,9 @@ $staff${
    "panel-orientation": "horizontal"
   }
  ],
- "section-id": "staff_location",
- "section-title": "Work location",
- "section-editable": true,
- "section-column-span": 2,
- "section-supporting-documents": []
+ "section-id": "staff_service",
+ "section-title": "Designation and reporting",
+ "section-editable": true
 }$staff$::jsonb,
 FALSE,FALSE,FALSE,FALSE)
 ON CONFLICT ("section_id") DO UPDATE SET
@@ -1215,6 +1197,15 @@ ON CONFLICT ("section_id") DO UPDATE SET
     "section_description" = EXCLUDED."section_description", "documents_required" = EXCLUDED."documents_required",
     "no_of_verifications_required" = EXCLUDED."no_of_verifications_required", "is_list" = EXCLUDED."is_list",
     "section_weightage" = EXCLUDED."section_weightage", "section_ui_schema" = EXCLUDED."section_ui_schema";
+
+-- The Work location was a section of its own (staff_location_section_03). It is part of
+-- staff_service_section_02 now: a change request carries only the fields of its section, so a
+-- change of designation can bring the Work location the new designation needs. Rows of an older seed
+-- (local only: develop has no Staff register). A change request still pending on that section cannot be
+-- approved after this and holds back later ones of the record: decide it before reseeding, or reset the database.
+DELETE FROM "public"."g2p_register_ui_tab_sections" WHERE "tab_section_id" = 'staff_tab_section_location';
+DELETE FROM "public"."g2p_intake_form_ui_tab_sections" WHERE "tab_section_id" = 'staff_intake_section_location';
+DELETE FROM "public"."g2p_register_sections" WHERE "section_id" = 'staff_location_section_03';
 
 -- 4. Record page: tab and its sections
 INSERT INTO "public"."g2p_register_ui_tabs" ("tab_id","register_id","tab_label","tab_order","is_active") VALUES
@@ -1225,8 +1216,7 @@ INSERT INTO "public"."g2p_register_ui_tab_sections" ("tab_section_id","register_
 ('staff_tab_section_record','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_details_tab','staff_record_section_00',5),
 ('staff_tab_section_identity','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_details_tab','staff_identity_section_01',10),
 ('staff_tab_section_contact','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_details_tab','staff_contact_section_04',15),
-('staff_tab_section_service','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_details_tab','staff_service_section_02',17),
-('staff_tab_section_location','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_details_tab','staff_location_section_03',25)
+('staff_tab_section_service','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10','staff_details_tab','staff_service_section_02',17)
 ON CONFLICT ("tab_section_id") DO UPDATE SET
     "tab_id" = EXCLUDED."tab_id", "section_id" = EXCLUDED."section_id", "section_order" = EXCLUDED."section_order";
 
@@ -1244,8 +1234,7 @@ ON CONFLICT ("tab_id") DO UPDATE SET "tab_label" = EXCLUDED."tab_label", "tab_or
 INSERT INTO "public"."g2p_intake_form_ui_tab_sections" ("tab_section_id","tab_id","section_id","section_order") VALUES
 ('staff_intake_section_identity','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a12','staff_identity_section_01',10),
 ('staff_intake_section_contact','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a12','staff_contact_section_04',15),
-('staff_intake_section_service','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a12','staff_service_section_02',17),
-('staff_intake_section_location','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a12','staff_location_section_03',30)
+('staff_intake_section_service','7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a12','staff_service_section_02',17)
 ON CONFLICT ("tab_section_id") DO UPDATE SET
     "tab_id" = EXCLUDED."tab_id", "section_id" = EXCLUDED."section_id", "section_order" = EXCLUDED."section_order";
 

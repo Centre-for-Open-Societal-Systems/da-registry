@@ -63,14 +63,24 @@ class ConfigurationTests(unittest.TestCase):
 
 class TemplateTests(unittest.TestCase):
     def test_the_row_is_split_into_the_sections_of_the_staff_form(self):
-        self.assertEqual(re.findall(r'^  "(\w+)": \[', TEMPLATE, re.M), ["staff_identity", "staff_contact", "staff_service", "staff_location"])
+        self.assertEqual(re.findall(r'^  "(\w+)": \[', TEMPLATE, re.M), ["staff_identity", "staff_contact", "staff_service"])
         register = (SRC / "meta_data" / "zz-staff" / "10_staff_register.sql").read_text()
-        for mnemonic in ("staff_identity", "staff_contact", "staff_service", "staff_location"):
+        for mnemonic in ("staff_identity", "staff_contact", "staff_service"):
             self.assertIn(f"'{mnemonic}'", register)
 
     def test_the_department_and_the_designation_go_to_the_record(self):
-        service = TEMPLATE[TEMPLATE.index('"staff_service"'):TEMPLATE.index('"staff_location"')]
-        self.assertEqual(re.findall(r'"(\w+)": \{\{', service), ["department", "position", "joined_date", "reports_to", "source"])
+        service = TEMPLATE[TEMPLATE.index('"staff_service"'):]
+        self.assertEqual(re.findall(r'"(\w+)": \{\{', service)[:4], ["department", "position", "joined_date", "reports_to"])
+
+    def test_the_work_location_goes_with_the_designation(self):
+        # One section holds both (10_staff_register.sql), so a key for a section of its own must not come back.
+        service = TEMPLATE[TEMPLATE.index('"staff_service"'):]
+        self.assertEqual(
+            re.findall(r'"(\w+)": \{\{', service)[4:],
+            ["geo_lowest_level_value_id", "geo_code_hierarchy_json", "region_name", "zone_name", "woreda_name", "kebele_name",
+             "region_code", "zone_code", "woreda_code", "kebele_code", "source"],
+        )
+        self.assertNotIn("staff_location", TEMPLATE)
 
     def test_no_field_of_a_development_agent_is_sent(self):
         for name in ("specialisation", "passout_year", "education_level", "upstream_reference"):

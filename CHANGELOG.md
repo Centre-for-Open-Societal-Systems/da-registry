@@ -17,7 +17,13 @@ the git log and the pull requests.
   (`alex.carter`, then `nina.patel`; `admin` is on neither stage). The seed adds these two only to a stage that has no
   approver, so an environment's own approvers are kept. A change to a development agent is applied without an
   approval, as before.
-- One staff member per Fayda ID, checked on every save, with a unique index on the active records.
+- One staff member per Fayda ID, checked on every save, with a unique index on the active records. The refusal names the
+  record or submission that holds the Fayda ID, not the number, so the import worker's log does not carry it.
+- The Work location of a staff member is in the section of the designation ("Designation and reporting"), so one
+  change request carries both. A change to a designation of a deeper level (a Bureau Head made Zone Office Head) is
+  refused unless the Work location goes down to the new level, and a change request for a staff member carries one row
+  of changes. A record whose Work location already stops above its designation's level has it completed with the next
+  change of that section.
 - The chart pin moves to `openg2p-da-registry` 1.0.0-dev.24, whose ID generator issues IDs of type `staff`.
 - `import-templates/Staff_Import_Template.xlsx` and `.csv`.
 - Invite mail for a new Keycloak account: after the registry creates the account of an approved person, Keycloak
@@ -42,6 +48,9 @@ the git log and the pull requests.
 - The DA form, record page, list and import sheet say **Designation** where they said Position. The field
   (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
   loads.
+- db-seed pins openg2p-data `15e18cb` (the merge of its PR #92; was `34b2394`), the first develop commit with every
+  list the forms name (`STAFF_DEPARTMENT`, `STAFF_POSITION`, `DA_MARITAL_STATUS`, `DA_RELATIONSHIP`). The pin feeds
+  the sample DAs and the theme, which are unchanged; Master Data gets its lists from the Commons seed.
 
 ### Removed
 
@@ -53,9 +62,7 @@ the git log and the pull requests.
 
 - The import template writes `source` into each education record, and the Qualification register has no `source`
   column, so it is never stored.
-- The family Relationship list `DA_RELATIONSHIP` is not in openg2p-data at the commit db-seed pins (`34b2394`), so the
-  family Relationship field has no list to show. It is on openg2p-data develop.
 - The local stack (`docker-compose.yml`, `docker/local-dev/data-loaders`) pins openg2p-data `dc7e7bf`, not the
-  `34b2394` db-seed uses, so local dropdowns differ from the deployed ones.
+  `15e18cb` db-seed uses, so local dropdowns differ from the deployed ones.
 - The sanity check's denied scope `qualifications` is never a key of the DCI response, so it cannot detect a leak.
 - `scripts/bump-rp-version.sh` is out of date ([release](docs/release.md#changing-the-platform-version)).

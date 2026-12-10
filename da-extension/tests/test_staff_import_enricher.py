@@ -168,6 +168,19 @@ class WorkLocationTests(unittest.TestCase):
                 Department="Woreda Agriculture Office", Designation="Zone Office Head", Region="Amhara", Zone="Arsi")
 
 
+class LogTests(unittest.TestCase):
+    def test_the_log_line_of_a_row_names_no_person(self):
+        with self.assertLogs(m._logger, "INFO") as logs:
+            record = enrich(**{"Fayda ID": "9" * 16})  # made up
+        text = "\n".join(logs.output)
+        self.assertIn("Staff import row enriched: department FINANCE_EXECUTIVE_OFFICE", text)
+        self.assertNotRegex(text, r"\d{16}")
+        for field in ("foundational_id", "first_name", "middle_name", "last_name", "mobile_number",
+                      "telegram_number", "alternate_number", "email"):
+            if record.get(field):
+                self.assertNotIn(str(record[field]), text, field)
+
+
 class ApprovalTests(unittest.TestCase):
     def test_an_imported_staff_member_is_sent_for_approval_like_an_imported_da(self):
         self.assertEqual(import_approval_workflow.REGISTERS, {"DA", "Staff"})

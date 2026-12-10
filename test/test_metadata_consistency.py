@@ -44,18 +44,13 @@ CORE_COLUMNS = {
 # openg2p-data pack, which db-seed bakes at OPENG2P_DATA_REF (docker/db-seed/Dockerfile). These are the ids in
 # packs/ETH-OAN at PACK_REF (codelists/ and domains/agriculture/), checked by hand; when the ref moves, check the
 # new commit and update both.
-PACK_REF = "34b239463cc38af8c028428df1eb52d786cc14c2"
+PACK_REF = "15e18cbd127ad2ba0d4efcb076e4edcf7d1104ae"
 PACK_LISTS = {"GENDER", "MARITAL_STATUS", "PREFIX", "DA_EDUCATION_LEVEL", "DA_SPECIALISATION", "DA_POSITION",
-              "DA_SOURCE"}
-# Lists the form uses that are not in the pack at PACK_REF. DA_RELATIONSHIP (the family members' Relationship,
-# 90_dependents.sql) is on openg2p-data develop (PR #62) but after PACK_REF. Remove an entry once the pin has it:
-# the test fails while a listed list is no longer missing.
-# The two lists of the Staff register (department, designation) are on openg2p-data develop (PR #92) but after
-# PACK_REF as well. A cluster's Master Data is seeded from openg2p-data by the Commons seed, not from this pin, so
-# the Staff form has its lists wherever that seed is at PR #92 or later. Remove them here when the pin moves.
-# DA_MARITAL_STATUS (PR #67) is on openg2p-data develop but after PACK_REF as well. The DA form sets it with a
-# jsonb_set (97_marital_status.sql), which this test does not read; the Staff form names it outright.
-KNOWN_NOT_IN_PACK = {"DA_RELATIONSHIP", "DA_MARITAL_STATUS", "STAFF_DEPARTMENT", "STAFF_POSITION"}
+              "DA_SOURCE", "DA_RELATIONSHIP", "DA_MARITAL_STATUS", "STAFF_DEPARTMENT", "STAFF_POSITION"}
+# Lists the form uses that are not in the pack at PACK_REF: none at this pin. Name a list here while the pin does
+# not have it and remove the entry once it does: the test fails while a listed list is no longer missing.
+# A cluster's Master Data is seeded from openg2p-data by the Commons seed, not from this pin.
+KNOWN_NOT_IN_PACK: set[str] = set()
 
 # Fields the import template writes that are not columns of the section's register, so they are never stored.
 # The Qualification register has no source column (the education row's source is the DA's). Either drop the field

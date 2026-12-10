@@ -32,12 +32,15 @@ class TheCheckTests(unittest.TestCase):
     def test_a_fayda_id_of_an_active_staff_member_is_refused(self):
         with self.assertRaises(G2PRegistryException) as raised:
             check({"foundational_id": "3234567890140001"}, ("STAFF-1234567890", None))
-        self.assertIn("Fayda ID 3234567890140001 is already registered as STAFF-1234567890", str(raised.exception.message))
+        self.assertIn("This Fayda ID is already registered as STAFF-1234567890", str(raised.exception.message))
+        # The message reaches the import worker's log: it names the record, not the person.
+        self.assertNotIn("3234567890140001", str(raised.exception.message))
 
     def test_a_fayda_id_of_a_submission_waiting_for_approval_is_refused(self):
         with self.assertRaises(G2PRegistryException) as raised:
             check({"foundational_id": "3234567890140001"}, (None, "2026DEC08-26855-1079"))
-        self.assertIn("already in submission 2026DEC08-26855-1079", str(raised.exception.message))
+        self.assertIn("This Fayda ID is already in submission 2026DEC08-26855-1079", str(raised.exception.message))
+        self.assertNotIn("3234567890140001", str(raised.exception.message))
 
     def test_the_record_itself_is_left_out_of_the_lookup(self):
         lookup = check({"foundational_id": "3234567890140001", "internal_record_id": "0cafd44c"}, (None, None))

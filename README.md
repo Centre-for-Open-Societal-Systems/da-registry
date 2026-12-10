@@ -107,7 +107,10 @@ Ministry's units and designations. Marital status is `DA_MARITAL_STATUS`, the
 same list as the DA form. "Reports to" is
 the Staff ID of an active record of the Staff register (the Minister reports to
 no one). The Work location goes as far down as the level of the designation: none
-for a federal one, then Region, Zone, Woreda and Kebele. The Staff ID is `STAFF-`
+for a federal one, then Region, Zone, Woreda and Kebele. It is in the same section
+of the form as the designation, because a change request carries only the fields of
+one section: a change to a designation of a deeper level must bring the Work location
+down to that level, and is refused without it. The Staff ID is `STAFF-`
 and 10 digits, from the ID generator pool `staff` (`docker/local-dev/id-generator.yaml`
 locally, `registry.idgenerator` in the Helm values on a cluster).
 
@@ -139,7 +142,9 @@ The list page labels a field by register ("Staff ID", not the registry-wide
 from the platform's by a label lookup; `test/test_staff_ui_page_copy.py` holds
 the difference and fails when the staff-ui pin (`ui/staff-ui/deps.json`) moves,
 which is when the copy must be taken again.
-The two Staff code lists are not in the openg2p-data pack yet.
+The two Staff code lists are in the openg2p-data pack since its PR #92, the
+commit db-seed pins. db-seed does not load code lists: a cluster's Master Data
+has them once the Commons seed has loaded a pack at or after that PR.
 
 ## DA Services (Frappe) → registry
 

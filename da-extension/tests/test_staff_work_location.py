@@ -3,7 +3,8 @@ a save of the form, a change request and the form when it is sent for approval.
 
 The sections are the ones the Staff register is seeded with
 (meta_data/zz-staff/10_staff_register.sql), so the rule checked is the real
-one: "oan-location-depth" on the Work location's widget.
+one: "oan-location-depth" on the Work location's widget, which sits in the
+designation's section.
 
 Imports openg2p_registry_core, so it runs in the container, not on a bare host.
 """
@@ -27,10 +28,10 @@ REG = staff.STAFF_REGISTER_ID
 
 SQL = (pathlib.Path(staff.__file__).resolve().parents[2] / "meta_data" / "zz-staff" / "10_staff_register.sql").read_text()
 BLOCKS = [json.loads(text) for text in re.findall(r"\$staff\$(.*?)\$staff\$", SQL, re.S)]
-RECORD, IDENTITY, CONTACT, SERVICE, LOCATION = BLOCKS[3:]
+RECORD, IDENTITY, CONTACT, SERVICE = BLOCKS[3:]
 SECTIONS = [
     ("Personal details", IDENTITY, False), ("Contact details", CONTACT, False),
-    ("Designation and reporting", SERVICE, False), ("Work location", LOCATION, False),
+    ("Designation and reporting", SERVICE, False),
 ]
 RULE = location_depth.find_rule(SECTIONS)
 
@@ -56,6 +57,8 @@ def location(*entries) -> dict:
 
 
 IN_REGION = location(COUNTRY, REGION)
+IN_ZONE = location(COUNTRY, REGION, ZONE)
+IN_WOREDA = location(COUNTRY, REGION, ZONE, WOREDA)
 IN_KEBELE = location(COUNTRY, REGION, ZONE, WOREDA, KEBELE)
 EMPTY = {"geo_lowest_level_value_id": None, "geo_code_hierarchy_json": None}
 
@@ -92,10 +95,10 @@ class TheSeededRuleTests(unittest.TestCase):
 
 
 class SavingTheWorkLocationAloneTests(unittest.TestCase):
-    """Review comment 1: the Work location section does not carry the designation."""
+    """Review comment 1: a save that carries the Work location and not the designation."""
 
     def test_a_minister_s_empty_work_location_is_saved(self):
-        # Before: refused with "Required: Work location: fill in Region, zone, woreda and kebele".
+        # Before: refused with "Required: ...: fill in" the Work location.
         record = validate({"internal_record_id": "rec-1", **EMPTY}, stored={"position": "MINISTER"})
         self.assertIsNone(record["geo_lowest_level_value_id"])
         self.assertEqual(record["_asked"][0][0], "rec-1")
@@ -104,12 +107,12 @@ class SavingTheWorkLocationAloneTests(unittest.TestCase):
     def test_without_a_stored_designation_the_empty_location_is_still_asked_for(self):
         with self.assertRaises(G2PRegistryException) as raised:
             validate({"internal_record_id": "rec-1", **EMPTY}, stored={})
-        self.assertIn("Required: Work location", str(raised.exception.message))
+        self.assertIn("Required: Designation and reporting: fill in Work location (region, zone, woreda and kebele)", str(raised.exception.message))
 
     def test_a_bureau_head_s_empty_work_location_is_refused(self):
         with self.assertRaises(G2PRegistryException) as raised:
             validate({"internal_record_id": "rec-1", **EMPTY}, stored={"position": "BUREAU_HEAD"})
-        self.assertIn("Required: Work location", str(raised.exception.message))
+        self.assertIn("Required: Designation and reporting: fill in Work location (region, zone, woreda and kebele)", str(raised.exception.message))
 
     def test_a_location_typed_for_a_minister_is_emptied(self):
         record = validate({"internal_record_id": "rec-1", **IN_REGION}, stored={"position": "MINISTER"})
@@ -235,6 +238,188 @@ class AfterAChangeRequestTests(unittest.TestCase):
         finally:
             required_fields.set_sections_for_tests(REG, None)
         self.assertEqual(len(statements), 1)  # the read only
+
+
+class AChangeOfDesignationTests(unittest.TestCase):
+    """Review comment 3: a change request that gives another designation is
+    created only when the Work location the record will have goes down to the
+    new designation's level. Nothing adds the missing level after approval."""
+
+    # One designation of each level of the seeded rule, with a location that ends at that level.
+    AT = {
+        "MINISTER": ("none", EMPTY), "BUREAU_HEAD": ("region", IN_REGION), "ZONE_OFFICE_HEAD": ("zone", IN_ZONE),
+        "WOREDA_SUPERVISOR": ("woreda", IN_WOREDA), "DEVELOPMENT_AGENT": ("kebele", IN_KEBELE),
+    }
+
+    def change(self, payload: dict, stored: dict) -> dict:
+        return validate(dict(payload), stored=stored, target="rec-1")
+
+    def refused(self, payload: dict, stored: dict) -> str:
+        with self.assertRaises(G2PRegistryException) as raised:
+            self.change(payload, stored)
+        return str(raised.exception.message)
+
+    def approved(self, payload: dict, stored: dict) -> dict:
+        """The stored record once the change request is in the register and post_approve has fitted it."""
+        row = {name: None for name in staff.FLAT_GEO_COLUMNS}
+        row.update({"internal_record_id": "rec-1", "reports_to": "STAFF-1", **EMPTY, **stored, **payload})
+        row.pop("_asked", None)
+        row.update(Service.fitted_to_designation(row, SECTIONS))
+        return row
+
+    def test_a_bureau_head_made_zone_office_head_without_a_zone_is_refused(self):
+        # Before: accepted, and the approved record kept the Region as its Work location.
+        message = self.refused({"position": "ZONE_OFFICE_HEAD"}, {"position": "BUREAU_HEAD", **IN_REGION})
+        self.assertIn("Work location: choose the Zone", message)
+        self.assertIn("send it with the designation", message)
+
+    def test_the_zone_sent_with_the_new_designation_is_accepted(self):
+        stored = {"position": "BUREAU_HEAD", **IN_REGION}
+        request = {"position": "ZONE_OFFICE_HEAD", **IN_ZONE}
+        self.change(request, stored)
+        row = self.approved(request, stored)  # the platform stores the request as it was sent
+        self.assertEqual(row["geo_lowest_level_value_id"], "zone-ET0101")
+        self.assertEqual((row["region_name"], row["zone_name"], row["woreda_name"]), ("Tigray", "North Western", None))
+
+    def test_a_kebele_sent_with_the_new_designation_is_cut_back_to_its_level_after_approval(self):
+        stored = {"position": "BUREAU_HEAD", **IN_REGION}
+        request = {"position": "ZONE_OFFICE_HEAD", **IN_KEBELE}
+        self.change(request, stored)
+        row = self.approved(request, stored)
+        self.assertEqual(row["geo_lowest_level_value_id"], "zone-ET0101")
+        self.assertEqual((row["zone_name"], row["woreda_name"], row["kebele_name"]), ("North Western", None, None))
+
+    def test_a_location_sent_with_the_designation_that_stops_too_high_is_refused(self):
+        message = self.refused({"position": "WOREDA_SUPERVISOR", **IN_ZONE}, {"position": "BUREAU_HEAD", **IN_REGION})
+        self.assertIn("Work location: choose the Woreda", message)
+
+    def test_an_empty_location_sent_with_the_designation_is_refused(self):
+        message = self.refused({"position": "ZONE_OFFICE_HEAD", **EMPTY}, {"position": "BUREAU_HEAD", **IN_REGION})
+        self.assertIn("fill in Work location (region, zone, woreda and kebele)", message)
+
+    def test_from_no_work_location_the_new_level_is_asked_for(self):
+        message = self.refused({"position": "BUREAU_HEAD"}, {"position": "MINISTER", **EMPTY})
+        self.assertIn("Work location: choose the Region", message)
+        stored = {"position": "MINISTER", **EMPTY}
+        request = {"position": "BUREAU_HEAD", **IN_REGION}
+        self.change(request, stored)
+        row = self.approved(request, stored)
+        self.assertEqual(row["geo_lowest_level_value_id"], "region-ET01")
+
+    def test_only_a_change_to_a_deeper_level_is_refused(self):
+        refused = set()
+        for old, (_old_level, old_location) in self.AT.items():
+            for new, (new_level, _location) in self.AT.items():
+                if old == new:
+                    continue
+                stored = {"position": old, **old_location}
+                try:
+                    self.change({"position": new}, stored)
+                except G2PRegistryException as error:
+                    self.assertIn(f"Work location: choose the {new_level.title()}", str(error.message), (old, new))
+                    refused.add((old, new))
+                    continue
+                # Accepted: the approved record fits the new designation.
+                row = self.approved({"position": new}, stored)
+                fitted = dict(row)
+                self.assertIsNone(location_depth.fit_record(fitted, RULE), (old, new))
+                self.assertEqual(fitted["geo_lowest_level_value_id"], row["geo_lowest_level_value_id"], (old, new))
+        order = list(self.AT)
+        self.assertEqual(refused, {(old, new) for old in order for new in order if order.index(new) > order.index(old)})
+        self.assertEqual(len(refused), 10)
+
+    def test_a_higher_level_is_accepted_and_cut_back_after_approval(self):
+        stored = {"position": "ZONE_OFFICE_HEAD", **IN_ZONE}
+        row = self.approved(self.change({"position": "BUREAU_HEAD"}, stored), stored)
+        self.assertEqual(row["geo_lowest_level_value_id"], "region-ET01")
+        row = self.approved(self.change({"position": "MINISTER"}, stored), stored)
+        self.assertIsNone(row["geo_lowest_level_value_id"])
+
+    def test_another_designation_of_the_same_level_is_accepted(self):
+        self.change({"position": "DIRECTOR"}, {"position": "BUREAU_HEAD", **IN_REGION})
+
+    def test_the_designation_sent_as_it_is_stored_is_not_a_change(self):
+        # A record from before this check, with a location above its level: other edits are not blocked.
+        stored = {"position": "ZONE_OFFICE_HEAD", **IN_REGION}
+        self.change({"position": "ZONE_OFFICE_HEAD", "department": "X"}, stored)
+        self.change({"position": " ZONE_OFFICE_HEAD "}, stored)
+        self.change({"position": "BUREAU_HEAD"}, stored)
+        self.assertIn("choose the Woreda", self.refused({"position": "WOREDA_SUPERVISOR"}, stored))
+
+    def test_a_change_request_without_the_designation_reads_no_location(self):
+        record = self.change({"mobile_number": "0911223344"}, {"position": "BUREAU_HEAD", **IN_REGION})
+        asked = [field for _record_id, fields in record["_asked"] for field in fields]
+        self.assertNotIn("geo_code_hierarchy_json", asked)
+
+    def test_a_second_row_cannot_change_the_location_after_the_designation_was_checked(self):
+        # The platform applies every row of a change request to the record, one after the other.
+        rows = [{"edit_action": "UPDATE", "position": "ZONE_OFFICE_HEAD", **IN_ZONE}, {"edit_action": "UPDATE", **IN_REGION}]
+        required_fields.set_sections_for_tests(REG, SECTIONS)
+        token = change_target.set("rec-1")
+        try:
+            with self.assertRaises(G2PRegistryException) as raised:
+                asyncio.run(Service.validate_domain_attributes(Service.__new__(Service), rows))
+        finally:
+            change_target.reset(token)
+            required_fields.set_sections_for_tests(REG, None)
+        self.assertIn("one row of changes", str(raised.exception.message))
+
+    def test_a_row_without_changes_next_to_the_changed_one_is_accepted(self):
+        token = change_target.set("rec-1")
+        try:
+            Service._one_row_per_change_request([{"edit_action": "UPDATE", "position": "DIRECTOR"}, {"edit_action": "NO_CHANGE"}])
+        finally:
+            change_target.reset(token)
+
+    def test_a_file_of_many_rows_is_not_a_change_request(self):
+        Service._one_row_per_change_request([{"position": "DIRECTOR"}, {"position": "MINISTER"}])
+
+    def test_half_a_location_is_not_completed_from_the_stored_one(self):
+        # The chain of the request with the stored Region's id would pass and leave the two apart.
+        message = self.refused({"position": "ZONE_OFFICE_HEAD", "geo_code_hierarchy_json": chain(COUNTRY, REGION, ZONE)},
+                               {"position": "BUREAU_HEAD", **IN_REGION})
+        self.assertIn("Work location: choose the Zone", message)
+
+    def test_a_stored_chain_kept_as_text_is_read_too(self):
+        as_text = {"geo_lowest_level_value_id": "region-ET01", "geo_code_hierarchy_json": json.dumps(chain(COUNTRY, REGION))}
+        self.assertIn("choose the Zone", self.refused({"position": "ZONE_OFFICE_HEAD"}, {"position": "BUREAU_HEAD", **as_text}))
+        self.change({"position": "DIRECTOR"}, {"position": "BUREAU_HEAD", **as_text})
+
+    def test_a_form_being_filled_in_is_not_a_change_request(self):
+        # A section of a form saved without its Work location yet; sending the form for approval asks for it.
+        record = validate({"internal_record_id": "rec-1", "position": "ZONE_OFFICE_HEAD"},
+                          stored={"position": "BUREAU_HEAD", **IN_REGION})
+        self.assertEqual(record["position"], "ZONE_OFFICE_HEAD")
+
+    def test_a_record_the_register_does_not_have_is_left_to_the_platform(self):
+        self.change({"position": "ZONE_OFFICE_HEAD"}, {})
+
+
+class OneSectionTests(unittest.TestCase):
+    """What the check above stands on: the platform lets a change request carry
+    only the fields of the section it names, so the designation and the Work
+    location can be sent together only while one section holds both."""
+
+    def paths(self, schema) -> set:
+        found = set()
+        for node in location_depth._walk(schema):
+            path = node.get("widget-data-path")
+            for value in (path.values() if isinstance(path, dict) else [path]):
+                if isinstance(value, str):
+                    found.add(value.rsplit(".", 1)[-1])
+        return found
+
+    def test_the_designation_and_the_work_location_are_fields_of_one_section(self):
+        self.assertLessEqual({"position", "geo_lowest_level_value_id", "geo_code_hierarchy_json"}, self.paths(SERVICE))
+        for other in (RECORD, IDENTITY, CONTACT):
+            self.assertFalse({"geo_lowest_level_value_id", "geo_code_hierarchy_json"} & self.paths(other))
+
+    def test_the_section_the_work_location_had_is_removed_from_an_older_seed(self):
+        statements = [line for line in SQL.splitlines()
+                      if re.search(r"staff_location_section_03|staff_\w+_section_location", line) and not line.startswith("--")]
+        self.assertEqual(len(statements), 3)
+        for line in statements:
+            self.assertTrue(line.startswith('DELETE FROM "public".'), line)
 
 
 class TheIntakeGuardTests(unittest.TestCase):

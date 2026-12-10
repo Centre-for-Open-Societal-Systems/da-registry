@@ -341,5 +341,6 @@ class StaffImportFileEnricherService(G2PPayloadEnricherInterface):
         reason = incomplete_reason(record, sections)
         if reason:
             raise ValueError(reason)
-        _logger.info("Staff import row enriched: Fayda ID %s, department %s", record["foundational_id"], record["department"])
+        # No personal data here: the worker logs the ingest ID around this call.
+        _logger.info("Staff import row enriched: department %s", record["department"])
         return record

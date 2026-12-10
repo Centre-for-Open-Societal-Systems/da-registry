@@ -21,11 +21,11 @@ FORM = "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a11"
 DA = "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90"
 
 # The JSON values of the file, in the order they are written: the three list
-# schemas of the register, then the five sections.
+# schemas of the register, then the four sections.
 BLOCKS = [json.loads(text) for text in re.findall(r"\$staff\$(.*?)\$staff\$", SQL, re.S)]
 DEDUPLICATE, SEARCH_RESULT, FILTERS = BLOCKS[:3]
-RECORD, IDENTITY, CONTACT, SERVICE, LOCATION = BLOCKS[3:]
-SECTIONS = {"record": RECORD, "identity": IDENTITY, "contact": CONTACT, "service": SERVICE, "location": LOCATION}
+RECORD, IDENTITY, CONTACT, SERVICE = BLOCKS[3:]
+SECTIONS = {"record": RECORD, "identity": IDENTITY, "contact": CONTACT, "service": SERVICE}
 
 STAFF_FILES = [
     SRC / "register_domain" / "services" / "g2p_register_domain_service_staff.py",
@@ -54,11 +54,11 @@ def widget(section, widget_id: str) -> dict:
 
 
 class FileTests(unittest.TestCase):
-    def test_the_file_holds_three_list_schemas_and_five_sections(self):
-        self.assertEqual(len(BLOCKS), 8)
+    def test_the_file_holds_three_list_schemas_and_four_sections(self):
+        self.assertEqual(len(BLOCKS), 7)
         self.assertEqual(
-            [s["section-id"] for s in (RECORD, IDENTITY, CONTACT, SERVICE, LOCATION)],
-            ["staff_record", "staff_identity", "staff_contact", "staff_service", "staff_location"],
+            [s["section-id"] for s in (RECORD, IDENTITY, CONTACT, SERVICE)],
+            ["staff_record", "staff_identity", "staff_contact", "staff_service"],
         )
 
     def test_it_is_in_a_folder_of_its_own_that_runs_after_the_da_overlays(self):
@@ -76,7 +76,12 @@ class StandsOnItsOwnTests(unittest.TestCase):
     def test_the_configuration_reads_nothing_from_the_da_register(self):
         self.assertNotIn(DA[:8], SQL)
         self.assertNotIn("'DA'", SQL)
-        self.assertNotIn(" FROM ", SQL.replace("-- ", ""))  # no INSERT ... SELECT from other rows
+        # No INSERT ... SELECT from other rows. The only FROM is of the DELETEs of Staff's own former section.
+        self.assertNotIn(" FROM ", SQL.replace("-- ", "").replace("DELETE FROM ", ""))
+        self.assertEqual(SQL.count("DELETE FROM "), SQL.count("DELETE FROM \"public\".\"g2p_") )
+        for line in SQL.splitlines():
+            if line.startswith("DELETE FROM "):
+                self.assertRegex(line, r"""WHERE "(tab_section_id|section_id)" = 'staff_\w+';$""")
         self.assertNotIn("da_", " ".join(re.findall(r"'([a-z_0-9]+_section_[0-9]+)'", SQL)))
 
     def test_department_and_designation_are_lists_of_the_staff_register(self):
@@ -161,7 +166,7 @@ class RegisterTests(unittest.TestCase):
         by_field = {f["field_name"]: f for f in FILTERS}
         for gone in ("specialisation", "education_level"):  # fields of a development agent
             self.assertNotIn(gone, by_field)
-        rule = widget(LOCATION, "staff_geo_hierarchy")["oan-location-depth"]["levels"]
+        rule = widget(SERVICE, "staff_geo_hierarchy")["oan-location-depth"]["levels"]
         self.assertEqual({o["value"] for o in by_field["position"]["options_source"]}, set(rule))
         self.assertEqual(by_field["position"]["display_label"], "Designation")
         self.assertEqual(len(by_field["department"]["options_source"]), 73)
@@ -179,7 +184,7 @@ class RegisterTests(unittest.TestCase):
     def test_the_list_names_every_designation(self):
         # The list shows the stored code; "<code>_staff" gives it the name of the Staff list.
         names = dict(re.findall(r'"([A-Z_]+)_staff": "([^"]+)"', SQL))
-        rule = widget(LOCATION, "staff_geo_hierarchy")["oan-location-depth"]["levels"]
+        rule = widget(SERVICE, "staff_geo_hierarchy")["oan-location-depth"]["levels"]
         self.assertEqual(set(names), set(rule))
         self.assertEqual((names["BUREAU_HEAD"], names["EXECUTIVE_OFFICER"], names["FTC_HEAD"]), ("Bureau Head", "Executive Officer", "FTC Head"))
         self.assertEqual(re.findall(r'^ "(?:EXECUTIVE_OFFICER|DEVELOPMENT_AGENT|BUREAU_HEAD)":', SQL, re.M), [])  # no label of a bare code
@@ -206,13 +211,12 @@ class RegisterTests(unittest.TestCase):
         form = re.findall(r"\('staff_intake_section_\w+','[^']+','(staff_\w+)',(\d+)\)", SQL)
         self.assertEqual(
             [name for name, _ in sorted(form, key=lambda row: int(row[1]))],
-            ["staff_identity_section_01", "staff_contact_section_04", "staff_service_section_02", "staff_location_section_03"],
+            ["staff_identity_section_01", "staff_contact_section_04", "staff_service_section_02"],
         )
         page = re.findall(r"\('staff_tab_section_\w+','[^']+','staff_details_tab','(staff_\w+)',(\d+)\)", SQL)
         self.assertEqual(
             [name for name, _ in sorted(page, key=lambda row: int(row[1]))],
-            ["staff_record_section_00", "staff_identity_section_01", "staff_contact_section_04",
-             "staff_service_section_02", "staff_location_section_03"],
+            ["staff_record_section_00", "staff_identity_section_01", "staff_contact_section_04", "staff_service_section_02"],
         )
         self.assertIn(f"('{FORM}','{STAFF}','Staff registration','Staff registration',1,'FALSE')", SQL)
 
@@ -279,7 +283,7 @@ class ApprovalTests(unittest.TestCase):
 class DepartmentAndPositionTests(unittest.TestCase):
     def test_department_comes_before_position_and_both_are_required(self):
         order = [w["widget-id"] for w in widgets(SERVICE)]
-        self.assertEqual(order, ["department", "position", "joined_date", "reports_to"])
+        self.assertEqual(order, ["department", "position", "joined_date", "reports_to", "staff_geo_hierarchy"])
         for name, attribute in (("department", "STAFF_DEPARTMENT"), ("position", "STAFF_POSITION")):
             w = widget(SERVICE, name)
             self.assertEqual(w["widget"], "select")
@@ -320,7 +324,7 @@ class DepartmentAndPositionTests(unittest.TestCase):
 
 
 class WorkLocationTests(unittest.TestCase):
-    RULE = widget(LOCATION, "staff_geo_hierarchy")["oan-location-depth"]
+    RULE = widget(SERVICE, "staff_geo_hierarchy")["oan-location-depth"]
 
     def test_the_level_follows_the_position_of_the_staff_register(self):
         self.assertEqual(self.RULE["field"], f"{STAFF}.position")
