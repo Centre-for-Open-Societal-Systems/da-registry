@@ -235,8 +235,8 @@
                 "exec": [
                   "// fresh Fayda ID and phone for every run, so repeated runs do not collide with an existing DA",
                   "const n = String(Math.floor(100000 + Math.random() * 900000));",
-                  "pm.collectionVariables.set('fayda_id', '931100' + n); pm.collectionVariables.set('mobile_number', '0913' + n);",
-                  "if (pm.environment.name) { pm.environment.set('fayda_id', '931100' + n); pm.environment.set('mobile_number', '0913' + n); }",
+                  "pm.collectionVariables.set('fayda_id', '9311000000' + n); pm.collectionVariables.set('mobile_number', '0913' + n);",
+                  "if (pm.environment.name) { pm.environment.set('fayda_id', '9311000000' + n); pm.environment.set('mobile_number', '0913' + n); }",
                   "// and a fresh email: one email and one phone number per person (README)",
                   "pm.collectionVariables.set('email', 'selam.' + n + '@example.org'); if (pm.environment.name) pm.environment.set('email', 'selam.' + n + '@example.org');"
                 ]
