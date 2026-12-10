@@ -437,7 +437,7 @@ optional:
       "fayda_id": "9311804512345611",
       "name": "Tesfaye Bekele",
       "state": "EXCEPTION",
-      "reason": "Fayda ID 804512345611 is already registered as DA-5891503619.",
+      "reason": "Fayda ID 9311804512345611 is already registered as DA-5891503619.",
       "exception_type": "DUPLICATE_IDENTITY",
       "application_reference": "2026OCT07-25529-1027",
       "received_at": "2026-10-07T07:04:55.793904",

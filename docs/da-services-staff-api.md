@@ -123,7 +123,7 @@ registry shows up without a Frappe change. Today the DA form has six sections, i
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
-| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits), **`gender`**, `marital_status`, **`birth_month_ec`** (1–13), **`birth_year_ec`** (EC, not in the future) |
+| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status`, **`birth_month_ec`** (1–13), **`birth_year_ec`** (EC, not in the future) |
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Position and reporting: **`position`**, `specialisation`, `joined_date`, `reports_to` (§2.3c) |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
@@ -267,8 +267,8 @@ The identity section is also refused when the Fayda ID already belongs to
 another DA, so the user learns it before the form goes to approval:
 
 ```
-REQ-VAL-001  Fayda ID 860312139936 is already registered as DA-9298471467.
-REQ-VAL-001  Fayda ID 412345678901 is already in submission 2026OCT05-091557.
+REQ-VAL-001  Fayda ID 9311860312139936 is already registered as DA-9298471467.
+REQ-VAL-001  Fayda ID 9311412345678901 is already in submission 2026OCT05-091557.
 ```
 
 Saving the same submission again with its own Fayda ID is fine.

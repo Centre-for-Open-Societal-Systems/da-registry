@@ -807,9 +807,13 @@ $staff${
        "widget-label": "Fayda ID (FAN)",
        "widget-required": true,
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.foundational_id",
+       "widget-data-format": {
+        "characterType": "numeric"
+       },
        "widget-data-validation": {
         "pattern": "^[0-9]{16}$",
-        "patternMessage": "Enter the Fayda ID (FAN) as exactly 16 digits."
+        "patternMessage": "Enter the Fayda ID (FAN) as exactly 16 digits.",
+        "maxLength": 19
        }
       },
       {

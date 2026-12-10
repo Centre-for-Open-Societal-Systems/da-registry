@@ -54,6 +54,7 @@ class TestFormats(unittest.TestCase):
         cases = [
             ({"foundational_id": "12345"}, "Fayda ID (FAN): enter exactly 16 digits."),
             ({"foundational_id": "556556221254"}, "Fayda ID (FAN): enter exactly 16 digits."),
+            ({"foundational_id": "32345678901400012"}, "Fayda ID (FAN): enter exactly 16 digits."),
             ({"telegram_number": "12345"}, "Telegram number: enter an Ethiopian phone number"),
             ({"email": "x@y"}, "Email: enter a valid email address"),
             ({"first_name": "Abc123"}, "Name: use letters"),
