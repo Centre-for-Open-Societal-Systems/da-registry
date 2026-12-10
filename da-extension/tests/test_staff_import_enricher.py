@@ -122,7 +122,7 @@ class RefusalTests(unittest.TestCase):
         refused(self, "Gender: 'x' is not in the list. Use one of: Male, Female.", Gender="x")
 
     def test_what_the_staff_form_requires_is_required(self):
-        refused(self, "Required: Designation and reporting: fill in Department", Department="")
+        refused(self, "Required: Designation, reporting and work location: fill in Department", Department="")
         refused(self, "fill in Reports to (ID)", **{"Reports To (Staff ID)": ""})
 
     def test_the_minister_needs_no_reports_to(self):

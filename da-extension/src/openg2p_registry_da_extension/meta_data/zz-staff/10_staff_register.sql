@@ -1117,20 +1117,14 @@ $staff${
      "panel-id": "panel_staff_reports_to",
      "panel-title": "Reports to",
      "panel-orientation": "vertical"
-    }
-   ],
-   "panel-id": "staff_professional_row",
-   "panel-orientation": "horizontal"
-  },
-  {
-   "panels": [
+    },
     {
      "widgets": [
       {
        "widget": "geo-hierarchy",
        "widget-id": "staff_geo_hierarchy",
        "widget-type": "input",
-       "widget-label": "Work location (region, zone, woreda and kebele)",
+       "widget-label": "Region, zone, woreda and kebele",
        "widget-required": false,
        "widget-data-path": {
         "value": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.geo_lowest_level_value_id",
@@ -1179,16 +1173,15 @@ $staff${
       }
      ],
      "panel-id": "panel_staff_geo",
-     "panel-column-span": 1,
      "panel-orientation": "vertical"
     }
    ],
-   "panel-id": "panel_staff_location_row",
+   "panel-id": "staff_professional_row",
    "panel-orientation": "horizontal"
   }
  ],
  "section-id": "staff_service",
- "section-title": "Designation and reporting",
+ "section-title": "Designation, reporting and work location",
  "section-editable": true
 }$staff$::jsonb,
 FALSE,FALSE,FALSE,FALSE)

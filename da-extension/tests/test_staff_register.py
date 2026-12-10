@@ -296,7 +296,7 @@ class DepartmentAndPositionTests(unittest.TestCase):
     def test_the_position_reads_designation(self):
         # The word staff read; the field, the list and its codes keep their names.
         self.assertEqual(widget(SERVICE, "position")["widget-label"], "Designation")
-        self.assertEqual(SERVICE["section-title"], "Designation and reporting")
+        self.assertEqual(SERVICE["section-title"], "Designation, reporting and work location")
         self.assertIn('"position": "Designation"', SQL)
         labels = {c["field_name"]: c["display_label"] for c in SEARCH_RESULT + FILTERS}
         self.assertEqual(labels["position"], "Designation")

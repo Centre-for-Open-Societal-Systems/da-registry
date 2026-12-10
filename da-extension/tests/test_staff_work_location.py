@@ -31,7 +31,7 @@ BLOCKS = [json.loads(text) for text in re.findall(r"\$staff\$(.*?)\$staff\$", SQ
 RECORD, IDENTITY, CONTACT, SERVICE = BLOCKS[3:]
 SECTIONS = [
     ("Personal details", IDENTITY, False), ("Contact details", CONTACT, False),
-    ("Designation and reporting", SERVICE, False),
+    ("Designation, reporting and work location", SERVICE, False),
 ]
 RULE = location_depth.find_rule(SECTIONS)
 
@@ -107,12 +107,12 @@ class SavingTheWorkLocationAloneTests(unittest.TestCase):
     def test_without_a_stored_designation_the_empty_location_is_still_asked_for(self):
         with self.assertRaises(G2PRegistryException) as raised:
             validate({"internal_record_id": "rec-1", **EMPTY}, stored={})
-        self.assertIn("Required: Designation and reporting: fill in Work location (region, zone, woreda and kebele)", str(raised.exception.message))
+        self.assertIn("Required: Designation, reporting and work location: fill in Region, zone, woreda and kebele", str(raised.exception.message))
 
     def test_a_bureau_head_s_empty_work_location_is_refused(self):
         with self.assertRaises(G2PRegistryException) as raised:
             validate({"internal_record_id": "rec-1", **EMPTY}, stored={"position": "BUREAU_HEAD"})
-        self.assertIn("Required: Designation and reporting: fill in Work location (region, zone, woreda and kebele)", str(raised.exception.message))
+        self.assertIn("Required: Designation, reporting and work location: fill in Region, zone, woreda and kebele", str(raised.exception.message))
 
     def test_a_location_typed_for_a_minister_is_emptied(self):
         record = validate({"internal_record_id": "rec-1", **IN_REGION}, stored={"position": "MINISTER"})
@@ -295,7 +295,7 @@ class AChangeOfDesignationTests(unittest.TestCase):
 
     def test_an_empty_location_sent_with_the_designation_is_refused(self):
         message = self.refused({"position": "ZONE_OFFICE_HEAD", **EMPTY}, {"position": "BUREAU_HEAD", **IN_REGION})
-        self.assertIn("fill in Work location (region, zone, woreda and kebele)", message)
+        self.assertIn("fill in Region, zone, woreda and kebele", message)
 
     def test_from_no_work_location_the_new_level_is_asked_for(self):
         message = self.refused({"position": "BUREAU_HEAD"}, {"position": "MINISTER", **EMPTY})
