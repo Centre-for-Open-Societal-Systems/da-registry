@@ -263,7 +263,7 @@ async def _check_reference(document_id: str, limits: dict) -> None:
         _checked_documents.popitem(last=False)
 
 
-async def _certificates(record: dict, limits: dict) -> None:
+async def _certificates(record: dict, limits: dict, require_title: bool = True) -> None:
     if "certificates" not in record:
         return
     value = _json(record.get("certificates"))
@@ -280,11 +280,12 @@ async def _certificates(record: dict, limits: dict) -> None:
             name = str(item.get("name") or "certificate")
             encoded = str(item.get("data") or "")
             check_file(name, (len(encoded) * 3) // 4 - encoded[-2:].count("="), limits)
-            title = check_title(item, name, True, limits)
+            title = check_title(item, name, require_title, limits)
             # _store_file returns a copy: the same bytes under another name keep
             # one document and each their own title.
             entry = _store_file(item, record.get("created_by"))
-            entry["title"] = title
+            if title:
+                entry["title"] = title
             kept.append(entry)
         elif item.get("document_id"):
             document_id = str(item["document_id"])
@@ -357,7 +358,9 @@ class G2PRegisterDomainServiceQualification(G2PRegisterDomainService):
             limits = file_limits([s for s in await load_sections(DA_REGISTER_ID) if s[2]])
             for record in payload.change_payload:
                 if record.get("edit_action") not in _SKIP_ACTIONS:
-                    await _certificates(record, limits)
+                    # The name was asked when the change request was made; one made
+                    # before names were asked for must still be approvable.
+                    await _certificates(record, limits, require_title=False)
             await _save_pending_documents()
             flag_modified(payload, "change_payload")
         await super().pre_approve(change_request, session)

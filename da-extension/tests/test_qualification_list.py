@@ -275,6 +275,33 @@ class CertificateNameTests(unittest.TestCase):
                          [{"document_id": "new-1", "name": "degree.pdf", "title": "BSc degree certificate"}])
         self.assertEqual(base.await_count, 2)
 
+    def test_a_change_request_made_before_names_were_asked_for_is_still_approved(self):
+        from sqlalchemy.orm import attributes
+
+        from openg2p_registry_da_extension.register_domain.services import required_fields
+
+        payload = mock.Mock(change_payload=[
+            {"edit_action": "ADD", "internal_record_id": "row", "education_level": "DEGREE", "passout_year": 2010,
+             "certificates": [self.new_file()]},
+        ])
+        session = mock.Mock(get=mock.AsyncMock(return_value=payload))
+
+        async def no_sections(_register_id):
+            return []
+
+        async def attached_ids(_record):
+            return set()
+
+        service = q.G2PRegisterDomainServiceQualification.__new__(q.G2PRegisterDomainServiceQualification)
+        with mock.patch.object(required_fields, "load_sections", no_sections), \
+                mock.patch.object(q, "_attached_ids", attached_ids), \
+                mock.patch.object(q, "_store_file", return_value={"document_id": "new-1", "name": "degree.pdf"}), \
+                mock.patch.object(q, "_save_pending_documents", mock.AsyncMock()), \
+                mock.patch.object(attributes, "flag_modified"), \
+                mock.patch.object(q.G2PRegisterDomainService, "pre_approve", mock.AsyncMock()):
+            asyncio.run(service.pre_approve(mock.Mock(change_request_id="cr-1"), session))
+        self.assertEqual(payload.change_payload[0]["certificates"], [{"document_id": "new-1", "name": "degree.pdf"}])
+
 
 class ImportTemplateTests(unittest.TestCase):
     def render(self, expanded):
