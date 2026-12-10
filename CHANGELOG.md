@@ -19,7 +19,7 @@ the git log and the pull requests.
   approval, as before.
 - One staff member per Fayda ID, checked on every save, with a unique index on the active records. The refusal names the
   record or submission that holds the Fayda ID, not the number, so the import worker's log does not carry it.
-- The Work location of a staff member is in the section of the designation ("Designation and reporting"), so one
+- The Work location of a staff member is in the section of the designation ("Designation, reporting and work location"), so one
   change request carries both. A change to a designation of a deeper level (a Bureau Head made Zone Office Head) is
   refused unless the Work location goes down to the new level, and a change request for a staff member carries one row
   of changes. A record whose Work location already stops above its designation's level has it completed with the next
