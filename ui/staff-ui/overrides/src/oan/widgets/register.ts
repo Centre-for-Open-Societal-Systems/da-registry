@@ -65,7 +65,7 @@ if (typeof document !== 'undefined' && !document.getElementById(DIALOG_CALENDAR_
 // and email columns together. A section gives every label half of its row, so
 // the address box started in the middle of the section, away from the boxes
 // above it, and kept the platform's 180px, which shows about 16 characters of
-// a 100-character address. Here the label is as wide as a label in the phone
+// a 200-character address. Here the label is as wide as a label in the phone
 // column (a quarter of the row, less the 40px each column keeps to its
 // divider), and the box runs from there to the end of the row. Narrow screens
 // stack label and box, as the platform does.

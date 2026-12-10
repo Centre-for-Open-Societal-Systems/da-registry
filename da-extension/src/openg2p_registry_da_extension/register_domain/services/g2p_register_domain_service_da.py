@@ -33,7 +33,7 @@ _logger = logging.getLogger("g2p-register-domain-service")
 MIN_BIRTH_YEAR_EC = 1920
 
 # The same limit as the Home address box on the form (96_home_address.sql).
-HOME_ADDRESS_MAX = 100
+HOME_ADDRESS_MAX = 200
 
 
 class G2PRegisterDomainServiceDA(G2PRegisterDomainService):

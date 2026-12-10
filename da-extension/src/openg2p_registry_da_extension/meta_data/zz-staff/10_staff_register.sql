@@ -988,7 +988,7 @@ $staff${
        "widget-required": false,
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.address_line_1",
        "widget-data-validation": {
-        "maxLength": 100
+        "maxLength": 200
        }
       }
      ],

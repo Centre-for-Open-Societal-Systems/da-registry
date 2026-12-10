@@ -51,6 +51,7 @@ the git log and the pull requests.
 - db-seed pins openg2p-data `15e18cb` (the merge of its PR #92; was `34b2394`), the first develop commit with every
   list the forms name (`STAFF_DEPARTMENT`, `STAFF_POSITION`, `DA_MARITAL_STATUS`, `DA_RELATIONSHIP`). The pin feeds
   the sample DAs and the theme, which are unchanged; Master Data gets its lists from the Commons seed.
+- DA-601: the home address takes up to 200 characters (was 100), on the form and in the API, for DA and Staff.
 
 ### Removed
 

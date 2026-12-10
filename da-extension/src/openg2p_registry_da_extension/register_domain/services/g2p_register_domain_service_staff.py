@@ -67,7 +67,7 @@ PHONE_LABELS = {"mobile_number": "Phone number", "telegram_number": "Telegram nu
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # The same limit as the Home address box on the form.
-HOME_ADDRESS_MAX = 100
+HOME_ADDRESS_MAX = 200
 
 # The earliest year of birth the form accepts, in the Ethiopian calendar.
 MIN_BIRTH_YEAR_EC = 1920

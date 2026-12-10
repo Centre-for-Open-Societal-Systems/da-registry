@@ -99,7 +99,7 @@ class FormatTests(unittest.TestCase):
             ({"alternate_number": "abc"}, "Alternate number: enter an Ethiopian phone number"),
             ({"email": "x@y"}, "Email: enter a valid email address"),
             ({"address_line_1": "line one\nline two"}, "Home address: write it on one line"),
-            ({"address_line_1": "x" * 101}, "Home address: use 100 characters or fewer (this one has 101)."),
+            ({"address_line_1": "x" * 201}, "Home address: use 200 characters or fewer (this one has 201)."),
         ]
         for record, message in cases:
             with self.subTest(record=record):
@@ -279,6 +279,14 @@ class StaffIdTests(unittest.TestCase):
         self.assertEqual(service.generate_prefix_suffix(None, "Staff").prefix, "STAFF-")
         self.assertEqual(service.generate_prefix_suffix(None, "Staff").suffix, "")
         self.assertEqual(service.generate_prefix_suffix(None, "DA").prefix, "DA-")
+
+
+class HomeAddressFormTests(unittest.TestCase):
+    def test_the_form_states_the_same_limit_as_the_api(self):
+        from test_staff_register import CONTACT, widget
+
+        self.assertEqual(staff.HOME_ADDRESS_MAX, 200)
+        self.assertEqual(widget(CONTACT, "address_line_1")["widget-data-validation"]["maxLength"], staff.HOME_ADDRESS_MAX)
 
 
 if __name__ == "__main__":
