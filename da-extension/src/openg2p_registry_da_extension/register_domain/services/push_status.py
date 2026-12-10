@@ -18,9 +18,12 @@ as EXCEPTION.
 
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from sqlalchemy import text
+
+from ... import contact_uniqueness
 
 DA_SERVICES_DATA_MODEL_ID = "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb5"
 
@@ -34,6 +37,13 @@ FAILED_RETRY = "FAILED_RETRY"
 # or a database / connection error at any stage.
 FAILED_SYNC = "FAILED_SYNC"
 
+# The reasons of the email and the phone number rules (contact_uniqueness,
+# Rule.duplicate_message), each with the exception_type it stands for.
+_CONTACT_DUPLICATES = tuple(
+    # "This phone number is already …"; "Phone number <value> is already …" before the value was left out.
+    (re.compile(rf"\b{re.escape(rule.label.lower())} (\S+ )?is already (registered|in submission|in change request)"), rule.exception_type)
+    for rule in contact_uniqueness.RULES
+)
 # Lowercase markers of a technical failure in a stage's error text.
 _SYSTEM_ERROR_MARKERS = ("sqlalchemy", "asyncpg", "psycopg", "deadlock", "connection", "timed out", "timeout")
 
@@ -49,7 +59,12 @@ def exception_type(reason: Optional[str]) -> Optional[str]:
     text_ = reason.lower()
     if any(marker in text_ for marker in _SYSTEM_ERROR_MARKERS):
         return FAILED_SYNC
-    if "already registered" in text_ or "already in submission" in text_:
+    if "already registered" in text_ or "already in submission" in text_ or "already in change request" in text_:
+        # "This email is already …" and "This phone number is already …" are the
+        # contact rules; anything else is the Fayda ID.
+        for reason_of_rule, kind in _CONTACT_DUPLICATES:
+            if reason_of_rule.search(text_):
+                return kind
         return "DUPLICATE_IDENTITY"
     if "not found in master data" in text_:
         return "INVALID_KEBELE"

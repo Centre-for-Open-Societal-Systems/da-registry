@@ -273,6 +273,19 @@ REQ-VAL-001  Fayda ID 412345678901 is already in submission 2026OCT05-091557.
 
 Saving the same submission again with its own Fayda ID is fine.
 
+The contact section is refused in the same way when the email or the phone
+number already belongs to another active DA or staff member, to a submission
+waiting for approval, or to a change request waiting for approval (one email
+and one phone number per person, across the DA and the Staff registers).
+Phone numbers are compared by their nine national digits, so `0911234567`,
+`+251911234567` and `911234567` are one number; the Telegram and the alternate
+number are not compared. The reason names the field, not the value:
+
+```
+REQ-VAL-001  This phone number is already registered as STAFF-1234567890. Two people cannot share a phone number: enter this person's own number.
+REQ-VAL-001  This email is already in submission 2026DEC04-13332-6706, which is waiting for a decision.
+```
+
 What a save checks (all answer HTTP 200 with `response_status: ERROR` and the
 reason in `response_error_message`):
 
@@ -283,6 +296,7 @@ reason in `response_error_message`):
   a required field sent blank is still refused.
 - Formats: Fayda ID 16 digits and not already registered, Ethiopian phone
   numbers, email, month 1–13, year not in the future.
+- Email and phone number not already another person's (above).
 - Coded fields must hold a Master Data value (§2.2b).
 
 ### 2.3b Education records and dependents (lists)
@@ -394,6 +408,11 @@ section, is refused: `Cannot submit for approval. Required: Phone Number,
 Email, Region / Zone / Woreda / Kebele` (whatever is missing). A submission
 of a development agent or a senior DA with no education record is refused with
 `Education: add at least one row`. Save every section first.
+
+The email and the phone number are asked again here, because a draft does not
+hold them: of two drafts with one value, the first submitted goes on and the
+second is refused with `Cannot submit for approval. This phone number is
+already in submission …` (or `This email …`).
 
 To read a submission at any time:
 
@@ -615,7 +634,17 @@ request_payload: {
 fields that change, in the section they belong to (§2.1); a Kebele transfer
 is the location section with a new `geo_lowest_level_value_id` and
 `geo_code_hierarchy_json`. The same field rules apply as on the form, including
-the Fayda ID check.
+the Fayda ID, email and phone number checks. A new email or phone number is
+held by the change request while it waits for approval, and asked again when
+it is applied. If someone else took it meanwhile, the change is not applied:
+the approval decision itself still answers success and AWE shows the stage
+approved, but the change request stays `PENDING` (read it with
+get_change_request). The reason (`Cannot apply this change. This phone number
+is already registered as …`) is kept only as the error of the registry's
+processing of AWE's approval (AWE event log, staff API log). Close that change
+request with `/change-requests/reject_change_request` (permission
+changeRequest:approve), which frees the section and the value, then correct
+the value with a new change request.
 
 An education record or a dependent is a change request on its
 list section (§2.3b): `section_id` and `section_register_id` of the list,

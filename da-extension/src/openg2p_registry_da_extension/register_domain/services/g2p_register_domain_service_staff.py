@@ -39,6 +39,7 @@ from datetime import date
 from openg2p_registry_core.services import G2PRegisterDomainService
 from sqlalchemy import text
 
+from ... import contact_uniqueness
 from ...geo_codes import GEO_NAME_KEYS, geo_codes
 from . import location_depth
 from .change_target import change_target
@@ -202,6 +203,7 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             await self._location_reaches_new_designation(record, sections)
             await self._validate_reports_to(record)
             await self._check_fayda_unique(record)
+            await self._check_contacts_unique(record)
             self._flatten_location(record)
 
     # ------------------------------------------------------------ validation --
@@ -349,6 +351,18 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
         joined = parse_date(record.get("joined_date"))
         if joined is not None and joined > date.today():
             validation_error("Joining date: the date is in the future. Enter today or an earlier date.")
+
+    @staticmethod
+    async def _check_contacts_unique(record: dict) -> None:
+        """One email and one phone number per person: refuse a value that an
+        active record or a live submission of any register of people already
+        holds (see contact_uniqueness)."""
+        # The record a change request is for, when the row does not name it:
+        # a section is sent whole, so a row carries the record's own number.
+        own = change_target.get() or str(record.get("internal_record_id") or "")
+        message = await contact_uniqueness.taken({**record, "internal_record_id": own})
+        if message:
+            validation_error(message)
 
     @staticmethod
     async def _validate_reports_to(record: dict) -> None:
@@ -500,6 +514,16 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             validation_error("Required: " + "; ".join(found))
 
     # ------------------------------------------------ after a change request --
+    async def pre_approve(self, change_request, session):
+        """One email and one phone number per person (contact_uniqueness),
+        asked again when the change is applied: the value was free when the
+        change request was made, and someone may have taken it while the
+        request waited for its approvers."""
+        await super().pre_approve(change_request, session)
+        message = await contact_uniqueness.taken_by_change_request(change_request, session)
+        if message:
+            validation_error("Cannot apply this change. " + message)
+
     async def post_approve(self, change_request, session):
         """A change request applies only the fields it carries. A change of
         designation alone would leave the record with what the new designation

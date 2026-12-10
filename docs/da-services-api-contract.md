@@ -175,6 +175,8 @@ accepted; anything else carries the reason in `error`. Keep
 |---|---|---|
 | Valid, Fayda ID not yet used | Approved → register → DA-ID (`DA-` + 10 digits) | Status `GENERATED` with `da_id` (§3) |
 | Fayda ID already registered, or in another pending submission | Stopped with the reason ("Fayda ID … is already registered as DA-…") | Status `EXCEPTION`, `DUPLICATE_IDENTITY` (§3) |
+| Email already registered (DA or Staff register), or in another pending submission, or in a change request of another record waiting for approval | Stopped with the reason ("This email is already registered as DA-…") | Status `EXCEPTION`, `DUPLICATE_EMAIL` (§3) |
+| Phone number already registered (DA or Staff register), or in another pending submission, or in a change request of another record waiting for approval; `0911234567`, `+251911234567` and `911234567` are one number | Stopped with the reason ("This phone number is already registered as DA-…") | Status `EXCEPTION`, `DUPLICATE_PHONE` (§3) |
 | Invalid (format, missing required field, unknown kebele) | Stopped with a reason | Status `EXCEPTION` with the reason (§3) |
 
 So **check duplicates before you push** (§2: search by Fayda ID, and look
@@ -374,6 +376,8 @@ token the staff API answers 401; with a token that lacks the permission, 403.
 | `exception_type` | Meaning |
 |---|---|
 | `DUPLICATE_IDENTITY` | The Fayda ID already belongs to an active DA or a live submission |
+| `DUPLICATE_EMAIL` | The email already belongs to an active DA or staff member, to a live submission, or to a change request of another record that is waiting for approval |
+| `DUPLICATE_PHONE` | The phone number already belongs to an active DA or staff member, to a live submission, or to a change request of another record that is waiting for approval |
 | `INVALID_KEBELE` | The Kebele (or Region / Zone / Woreda name) is not in Master Data |
 | `MISSING_MANDATORY_FIELD` | A required field is empty |
 | `INVALID_FIELD` | A field has a wrong format or value |

@@ -30,7 +30,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from . import intake_da_id, qualification_sync
+from . import contact_uniqueness, intake_da_id, qualification_sync
 from .geo_codes import GEO_NAME_KEYS
 
 _logger = logging.getLogger("da-startup-migration")
@@ -161,6 +161,7 @@ async def read_catalog(conn) -> dict:
     touch. Catalog reads only: no lock on the tables themselves."""
     tables = list(DA_TABLES) + [OUTGOING_TOPICS, RAW_PAYLOADS] + sorted({table for table, _n, _s in TRIGGERS})
     tables += [table for table in FAYDA_UNIQUE if table not in tables]
+    tables += [r.register_table for r in contact_uniqueness.REGISTERS if r.register_table not in tables]
     columns: dict[str, dict] = {}
     rows = await conn.execute(
         text(
@@ -191,6 +192,14 @@ async def read_catalog(conn) -> dict:
         )
     }
     return {"columns": columns, "indexes": indexes, "triggers": triggers}
+
+
+def contact_index_ddl(rule: contact_uniqueness.Rule, register: contact_uniqueness.Register) -> str:
+    key = rule.key_of(f'"{rule.column}"')
+    return (
+        f'CREATE UNIQUE INDEX IF NOT EXISTS "{rule.index(register)}" ON "public"."{register.register_table}" '
+        f"(({key})) WHERE {rule.held_sql}"
+    )
 
 
 async def _plan(conn) -> list[str]:
@@ -225,6 +234,34 @@ async def _plan(conn) -> list[str]:
                 f'CREATE UNIQUE INDEX IF NOT EXISTS "{index}" ON "public"."{table}" '
                 '("foundational_id") WHERE record_status = \'ACTIVE\' AND foundational_id IS NOT NULL'
             )
+    # The same last line of defence for "one email and one phone number per
+    # person", on each register of people (contact_uniqueness). An index
+    # covers one table: a value shared between two registers is stopped by the
+    # check at save time only. Skipped where active records already share one.
+    for rule in contact_uniqueness.RULES:
+        for register in contact_uniqueness.REGISTERS:
+            table = register.register_table
+            if rule.column not in catalog["columns"].get(table, {}) or rule.index(register) in catalog["indexes"]:
+                continue
+            key = rule.key_of(f'"{rule.column}"')
+            shared = (
+                await conn.execute(
+                    text(
+                        f'SELECT COUNT(*) FROM (SELECT 1 FROM "public"."{table}" '
+                        f"WHERE {rule.held_sql} GROUP BY {key} HAVING COUNT(*) > 1) shared"
+                    )
+                )
+            ).scalar_one()
+            if shared:
+                # The values themselves are not logged: they are personal data.
+                _logger.warning(
+                    "Not adding the unique index %s: %s %s are shared by active records. Resolve them and restart.",
+                    rule.index(register),
+                    shared,
+                    rule.plural,
+                )
+            else:
+                plan.append(contact_index_ddl(rule, register))
     return plan
 
 
