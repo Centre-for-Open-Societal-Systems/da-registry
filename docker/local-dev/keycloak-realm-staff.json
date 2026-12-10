@@ -6,6 +6,9 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": true,
+  "rememberMe": true,
+  "loginTheme": "oan",
+  "accountTheme": "oan",
   "editUsernameAllowed": false,
   "bruteForceProtected": false
 }
