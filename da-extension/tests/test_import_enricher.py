@@ -78,6 +78,17 @@ class TestEnricher(unittest.TestCase):
             {"region": "amhara", "zone": "Awi", "woreda": "Banja", "kebele": "Barie"},
             ("region", "zone", "woreda", "kebele"))
 
+    def test_the_log_line_of_a_row_names_no_person(self):
+        with self.assertLogs(module._logger, "INFO") as logs:
+            out = self.enrich(dict(ROW, **{"Fayda ID": "9" * 16}), session=None)  # made up
+        text = "\n".join(logs.output)
+        self.assertIn("DA import row enriched: kebele Barie", text)
+        self.assertNotRegex(text, r"\d{16}")
+        for field in ("foundational_id", "first_name", "middle_name", "last_name", "mobile_number",
+                      "telegram_number", "alternate_number", "email"):
+            if out.get(field):
+                self.assertNotIn(str(out[field]), text, field)
+
     def test_missing_identity_or_part_of_the_location_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Missing: Fayda ID"):
             self.enrich(dict(ROW, **{"Fayda ID": ""}), session=None)

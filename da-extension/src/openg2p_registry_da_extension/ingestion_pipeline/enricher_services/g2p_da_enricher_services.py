@@ -355,7 +355,8 @@ class DAImportFileEnricherService(G2PPayloadEnricherInterface):
         geo = _geo_for_position(row, session)
         out = _build_da_record(row, SOURCE_CSV_IMPORT, geo, session)
         _require_complete(out, session)
-        _logger.info("DA import row enriched: Fayda ID %s, kebele %s", out["foundational_id"], out["kebele_name"])
+        # No personal data here: the worker logs the ingest ID around this call.
+        _logger.info("DA import row enriched: kebele %s", out["kebele_name"])
         return out
 
 
@@ -421,6 +422,6 @@ class DAServicesEnricherService(G2PPayloadEnricherInterface):
         geo = _geo_for_position(row, session, kebele_id)
         out = _build_da_record(row, source, geo, session)
         _require_complete(out, session)
-        _logger.info("DA Services record %s enriched: Fayda ID %s, kebele %s",
-                     reference, out["foundational_id"], out["kebele_name"])
+        # The reference is DA Services' own record ID; no personal data here.
+        _logger.info("DA Services record %s enriched: kebele %s", reference, out["kebele_name"])
         return out
