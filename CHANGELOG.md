@@ -67,6 +67,11 @@ the git log and the pull requests.
   The registry no longer gives an account a password; the settings do nothing if a deployment still sets them, and
   accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
 
+### Fixed
+
+- The log line the import enricher writes for each file row and each DA Services record no longer carries the Fayda
+  ID. It names the Kebele and, for DA Services, the record's `reference_id`.
+
 ### Known issues
 
 - The import template writes `source` into each education record, and the Qualification register has no `source`
