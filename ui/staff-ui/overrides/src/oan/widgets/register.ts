@@ -30,8 +30,10 @@ widgetRegistry.register({ widget: 'header-section', component: HeaderSectionOrVa
 widgetRegistry.register({ widget: 'oan-file-list-cell', component: FileListCellWidget as never });
 
 // The platform's table shows a row's files as the text "Attached". The same
-// table, with the rows' files listed under it and a View button each; a table
-// without a file column is upstream's, unchanged. See RecordFilesTableWidget.
+// table, with the rows' files listed under it and a View button each, and a
+// starred label while the table is required (the platform shows none); a table
+// without a file column or a require action is upstream's, unchanged. See
+// RecordFilesTableWidget.
 widgetRegistry.register({ widget: 'dialog-table', component: RecordFilesTableWidget as never });
 
 // The table draws a cell as text unless it is a select (drawn without the

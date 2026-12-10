@@ -4,7 +4,9 @@ import { createElement, useCallback, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
     DialogTableWidget,
+    evaluateCondition,
     getValueByPath,
+    normalizeOptionRules,
     useWidgetContext,
     type WidgetRootState,
 } from '@openg2p/registry-widgets';
@@ -27,6 +29,15 @@ const readable = (value: unknown): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+// The conditions of the table's "require" actions. Any one that holds makes a
+// row needed, as the API decides (required_fields.py, list_requires_row). The
+// platform keeps only the last such action (a development agent would come out
+// not required) and its table draws no label, so it never stars a table.
+const requireConditions = (config: Config): Config[] =>
+    normalizeOptionRules(config['widget-data-options'])
+        .filter((rule) => rule.action === 'require' && rule.condition)
+        .map((rule) => rule.condition as Config);
+
 /**
  * The platform's table with "Add record", plus the files of its rows.
  *
@@ -41,6 +52,11 @@ const readable = (value: unknown): string => {
  * Under the table this lists each row's files, by name, with a View button, on
  * the register page and on the form alike. A table without such a column, or
  * with no file, is the platform's table unchanged.
+ *
+ * A table that is required, or becomes required (widget-required, or one of
+ * its "require" actions holds), shows its label with the red star above it
+ * while it is being filled in; not in view mode. Education: while the position
+ * is a development agent's or a senior DA's.
  *
  * Section metadata, on the file column (optional):
  *   widget-data-options: {rowLabelColumns: ["education_level", "passout_year"]}
@@ -77,7 +93,30 @@ export function RecordFilesTableWidget(props: { config: Config }) {
         };
     }, [config]);
 
-    const table = createElement(DialogTableWidget, { ...props, config: tableConfig } as never);
+    // A condition reads the form's values; the saved record only for a field
+    // the form does not hold. A position the user cleared is not looked up in
+    // the record, so the star goes with it.
+    const holds = (condition: Config) => {
+        const inForm = getValueByPath(values, String(condition.field ?? '')) !== undefined;
+        return evaluateCondition(condition as never, (inForm ? values : (schemaData ?? {})) as never);
+    };
+    const required = !config['widget-readonly']
+        && (!!config['widget-required'] || requireConditions(config).some(holds));
+    const tableLabel = String(config['widget-label'] ?? '');
+    const grid = createElement(DialogTableWidget, { ...props, config: tableConfig } as never);
+    // The platform's WidgetFieldLabel and RequiredAsterisk are not exported, so
+    // this repeats their markup and classes (owt-field-required is the red star).
+    const table = required && tableLabel ? (
+        <div className="oan-required-table">
+            <label className="flex items-baseline owt-field-label"
+                   style={{ display: 'flex', alignItems: 'baseline', marginBottom: 8, fontFamily: 'Roboto, sans-serif' }}>
+                <span>{t ? t(tableLabel, { defaultValue: tableLabel }) : tableLabel}</span>
+                <span className="ml-1 shrink-0 owt-field-required" style={{ marginLeft: 4, flexShrink: 0 }}
+                      aria-hidden="true">*</span>
+            </label>
+            {grid}
+        </div>
+    ) : grid;
     const fileColumn = columns.find((column) => column.widget === FILE_LIST_CELL);
     if (!fileColumn) return table;
 

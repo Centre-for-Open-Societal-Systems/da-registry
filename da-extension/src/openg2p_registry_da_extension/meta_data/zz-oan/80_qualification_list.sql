@@ -19,7 +19,8 @@
 -- Who needs an education record is said on the table: it is required while
 -- the record's position is a development agent's. Other positions (supervisor,
 -- officer, administrator) may have none. The form's submit check and the
--- import read the same two "require" actions (required_fields.py).
+-- import read the same two "require" actions (required_fields.py); the form
+-- shows "Education *" above the table while one holds (RecordFilesTableWidget.tsx).
 --
 -- Idempotent.
 INSERT INTO "public"."g2p_register_definitions" ("register_id","register_mnemonic","register_subject","register_description","master_register_id","register_rank","functional_id_generation_required","register_purpose","program_id","program_mnemonic","register_icon","has_image","dedup_is_enabled","dedup_threshold_score","completion_score_required","outgest_applicable","requires_registrant_authentication","registrant_authentication_validity_days","registrant_re_auth_warning_days_before") VALUES

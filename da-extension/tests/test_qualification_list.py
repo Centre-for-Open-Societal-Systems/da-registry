@@ -10,6 +10,7 @@ fields and the records in step.
 import asyncio
 import json
 import pathlib
+import re
 import unittest
 from unittest import mock
 from datetime import date
@@ -24,6 +25,7 @@ from openg2p_registry_da_extension.register_domain.services import required_fiel
 from openg2p_registry_da_extension.register_domain.services.ethiopian_calendar import gregorian_to_ethiopic
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "openg2p_registry_da_extension"
+WIDGETS = pathlib.Path(__file__).resolve().parents[2] / "ui" / "staff-ui" / "overrides" / "src" / "oan" / "widgets"
 
 
 def table(required, columns):
@@ -368,6 +370,40 @@ class SyncStatementTests(unittest.TestCase):
             self.assertNotIn("DROP TRIGGER", statement)
         for _what, needed, _statement in qualification_sync.BACKFILLS:
             self.assertTrue(needed.strip().startswith("SELECT EXISTS"))
+
+
+class EducationStarTests(unittest.TestCase):
+    """DA-606: the form stars Education while a row is required, by the same
+    two "require" actions the API reads (any one of them, not the platform's
+    last-wins), and never in view mode. The rule itself stays in the metadata."""
+
+    SQL = (SRC / "meta_data" / "zz-oan" / "80_qualification_list.sql").read_text()
+    WIDGET = (WIDGETS / "RecordFilesTableWidget.tsx").read_text()
+
+    def test_the_table_is_required_only_by_the_position(self):
+        table = self.SQL.split("'da_qualification_table'", 1)[1].split("'widget-data-path'", 1)[0]
+        self.assertIn("'widget-required', false", table)
+        self.assertEqual(table.count("'action', 'require'"), 2)
+        self.assertEqual(
+            re.findall(r"'field', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90\.position', 'operator', 'equals', 'value', '(\w+)'",
+                       table),
+            ["DEVELOPMENT_AGENT", "SENIOR_DA"])
+
+    def test_the_dependents_table_gets_no_star(self):
+        dependents = (SRC / "meta_data" / "zz-oan" / "90_dependents.sql").read_text()
+        self.assertNotIn("'require'", dependents)
+
+    def test_the_widget_stars_the_label_while_any_require_action_holds(self):
+        self.assertIn("evaluateCondition", self.WIDGET)
+        self.assertIn("rule.action === 'require'", self.WIDGET)
+        self.assertIn("requireConditions(config).some(holds)", self.WIDGET)
+        self.assertIn("!config['widget-readonly']", self.WIDGET)
+        self.assertIn("owt-field-required", self.WIDGET)
+        self.assertIn('aria-hidden="true">*</span>', self.WIDGET)
+
+    def test_a_cleared_position_is_not_read_from_the_saved_record(self):
+        # Only a field the form does not hold falls back to the record.
+        self.assertIn("getValueByPath(values, String(condition.field ?? '')) !== undefined", self.WIDGET)
 
 
 if __name__ == "__main__":
