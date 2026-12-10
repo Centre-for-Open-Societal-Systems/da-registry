@@ -7,7 +7,10 @@
 -- education level, passout year and its certificates (up to three files of
 -- 2 MB each: PDF, JPG, PNG or WebP; the form and the API read these limits
 -- from the column below; OAN's table cell widget "oan-file-list-cell",
--- ui/staff-ui/overrides/src/oan/widgets/FileListCellWidget.tsx).
+-- ui/staff-ui/overrides/src/oan/widgets/FileListCellWidget.tsx). Each file
+-- carries a name ("title", up to nameMaxLength characters), required for a
+-- new file; the table shows the names (RecordFilesTableWidget.tsx), and
+-- "Attached" below is only the fallback of a staff UI without that widget.
 --
 -- Position, specialisation and joining date are not part of an education
 -- record: a person holds one position. They are fields of the DA record, in
@@ -59,7 +62,7 @@ jsonb_build_object(
         -- The table's popup hands a column to its widget without widget-data-options,
         -- so the file rules have a key of their own, which reaches the widget. The
         -- API reads the same key (g2p_register_domain_service_qualification.py).
-        'oan-file-rules', jsonb_build_object('accept','.pdf,.jpg,.jpeg,.png,.webp','maxSize',2097152,'maxFiles',3),
+        'oan-file-rules', jsonb_build_object('accept','.pdf,.jpg,.jpeg,.png,.webp','maxSize',2097152,'maxFiles',3,'nameMaxLength',100),
         'widget-data-options', jsonb_build_object('rowLabelColumns', jsonb_build_array('education_level','passout_year')),
         'widget-data-format', jsonb_build_object('pattern', 'Attached'))
     )))))))),

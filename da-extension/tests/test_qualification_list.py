@@ -99,9 +99,17 @@ class RecordRuleTests(unittest.TestCase):
              "oan-file-rules": {"accept": ".pdf,.jpg,.jpeg,.png,.webp", "maxSize": 2097152, "maxFiles": 3}}]}]}]}
         limits = q.file_limits([("Education & Professional", schema, True)])
         self.assertEqual(limits, {"extensions": {"pdf", "jpg", "jpeg", "png", "webp"}, "max_bytes": 2097152,
-                                  "max_files": 3})
+                                  "max_files": 3, "name_max": 100})
         # No metadata: the defaults, which say the same.
         self.assertEqual(q.file_limits([]), limits)
+        schema["panels"][0]["widgets"][0]["widget-data-columns"][1]["oan-file-rules"]["nameMaxLength"] = 50
+        self.assertEqual(q.file_limits([("Education & Professional", schema, True)])["name_max"], 50)
+
+    def test_the_metadata_names_the_length_of_a_file_name_and_keeps_its_widget(self):
+        sql = (SRC / "meta_data" / "zz-oan" / "80_qualification_list.sql").read_text()
+        column = next(line for line in sql.splitlines() if "'column-key','certificates'" in line)
+        self.assertIn("'widget','oan-file-list-cell'", column)
+        self.assertIn("'nameMaxLength',100", sql)
 
     def test_a_file_of_another_type_or_too_large_is_refused(self):
         limits = q.file_limits([])
@@ -114,8 +122,9 @@ class RecordRuleTests(unittest.TestCase):
             self.assertIn(part, str(getattr(raised.exception, "message", raised.exception)))
 
     def test_an_inline_file_is_checked_before_it_is_stored(self):
-        too_big = {"__type": "File", "name": "big.pdf", "data": "A" * (4 * (2 * 1024 * 1024 // 3) + 400)}
-        wrong = {"__type": "File", "name": "notes.txt", "data": "aGVsbG8="}
+        too_big = {"__type": "File", "name": "big.pdf", "data": "A" * (4 * (2 * 1024 * 1024 // 3) + 400),
+                   "title": "Degree"}
+        wrong = {"__type": "File", "name": "notes.txt", "data": "aGVsbG8=", "title": "Notes"}
         for item in (too_big, wrong):
             with mock.patch.object(q, "_store_file") as store:
                 with self.assertRaises(Exception):
@@ -123,7 +132,7 @@ class RecordRuleTests(unittest.TestCase):
                 store.assert_not_called()
 
     def test_a_file_the_row_already_carries_is_kept_and_a_new_reference_is_checked(self):
-        saved = [{"document_id": "1", "name": "1.pdf"}, {"document_id": "2", "name": "2.pdf"}]
+        saved = [{"document_id": "1", "name": "1.pdf"}, {"document_id": "2", "name": "2.pdf", "title": "Diploma"}]
         checked = []
 
         async def attached(_record):
@@ -138,8 +147,133 @@ class RecordRuleTests(unittest.TestCase):
             self.assertEqual(record["certificates"], saved)
             self.assertEqual(checked, ["2"])
             with self.assertRaises(Exception):
-                more = saved + [{"document_id": "3", "name": "3.pdf"}, {"document_id": "4", "name": "4.pdf"}]
+                more = saved + [{"document_id": "3", "name": "3.pdf", "title": "C"},
+                                {"document_id": "4", "name": "4.pdf", "title": "D"}]
                 asyncio.run(q._certificates({"internal_record_id": "row", "certificates": more}, q.file_limits([])))
+
+
+def _message(exception) -> str:
+    return str(getattr(exception, "message", exception))
+
+
+class CertificateNameTests(unittest.TestCase):
+    """Each certificate file has a name ("title"), required for a new file."""
+
+    PDF = "JVBERi0xLjQK"  # "%PDF-1.4\n"
+
+    def new_file(self, **extra):
+        return {"__type": "File", "name": "degree.pdf", "type": "application/pdf", "size": 9, "data": self.PDF,
+                **extra}
+
+    def run_certificates(self, record, attached=(), stored=None):
+        async def attached_ids(_record):
+            return set(attached)
+
+        async def check(_document_id, _limits):
+            return None
+
+        def store(item, _created_by):
+            return dict(stored or {"document_id": "new-1", "name": item["name"]})
+
+        with mock.patch.object(q, "_attached_ids", attached_ids), mock.patch.object(q, "_check_reference", check), \
+                mock.patch.object(q, "_store_file", side_effect=store) as store_file:
+            asyncio.run(q._certificates(record, q.file_limits([])))
+        return store_file
+
+    def test_a_new_file_without_a_name_is_refused_before_it_is_stored(self):
+        for extra in ({}, {"title": ""}, {"title": "   "}, {"title": None}):
+            with mock.patch.object(q, "_store_file") as store:
+                with self.assertRaises(Exception) as raised:
+                    asyncio.run(q._certificates({"certificates": [self.new_file(**extra)]}, q.file_limits([])))
+                store.assert_not_called()
+            self.assertIn("enter a name for degree.pdf", _message(raised.exception))
+
+    def test_a_name_longer_than_the_limit_is_refused(self):
+        with self.assertRaises(Exception) as raised:
+            self.run_certificates({"certificates": [self.new_file(title="x" * 101)]})
+        self.assertIn("longer than 100 characters", _message(raised.exception))
+        record = {"certificates": [self.new_file(title="x" * 100)]}
+        self.run_certificates(record)
+        self.assertEqual(len(record["certificates"][0]["title"]), 100)
+
+    def test_a_new_file_keeps_its_name_tidied(self):
+        record = {"certificates": [self.new_file(title="  BSc   degree\tcertificate ")]}
+        self.run_certificates(record)
+        self.assertEqual(record["certificates"],
+                         [{"document_id": "new-1", "name": "degree.pdf", "title": "BSc degree certificate"}])
+
+    def test_the_same_file_under_two_names_keeps_both_names_and_not_in_the_cache(self):
+        cached = {"document_id": "same", "name": "degree.pdf"}
+        first = {"certificates": [self.new_file(title="Degree")]}
+        second = {"certificates": [self.new_file(title="Degree copy")]}
+        self.run_certificates(first, stored=cached)
+        self.run_certificates(second, stored=cached)
+        self.assertEqual(first["certificates"][0], {"document_id": "same", "name": "degree.pdf", "title": "Degree"})
+        self.assertEqual(second["certificates"][0]["title"], "Degree copy")
+        self.assertNotIn("title", cached)
+
+    def test_names_need_not_differ(self):
+        record = {"certificates": [self.new_file(title="Certificate"),
+                                   self.new_file(name="other.pdf", title="Certificate")]}
+        self.run_certificates(record)
+        self.assertEqual([c["title"] for c in record["certificates"]], ["Certificate", "Certificate"])
+
+    def test_a_stored_file_without_a_name_is_accepted(self):
+        # Files attached before names were asked for must not block saving the record.
+        saved = [{"document_id": "1", "name": "1.pdf"}, {"document_id": "2", "name": "2.pdf", "title": " Diploma "}]
+        record = {"internal_record_id": "row", "certificates": [dict(item) for item in saved]}
+        self.run_certificates(record, attached={"1", "2"})
+        self.assertEqual(record["certificates"], [{"document_id": "1", "name": "1.pdf"},
+                                                  {"document_id": "2", "name": "2.pdf", "title": "Diploma"}])
+
+    def test_a_stored_file_with_a_name_too_long_is_refused(self):
+        record = {"internal_record_id": "row", "certificates": [{"document_id": "1", "name": "1.pdf",
+                                                                  "title": "x" * 101}]}
+        with self.assertRaises(Exception):
+            self.run_certificates(record, attached={"1"})
+
+    def test_a_new_document_reference_needs_a_name(self):
+        record = {"internal_record_id": "row", "certificates": [{"document_id": "9", "name": "9.pdf"}]}
+        with self.assertRaises(Exception) as raised:
+            self.run_certificates(record, attached={"1"})
+        self.assertIn("enter a name for 9.pdf", _message(raised.exception))
+        record = {"internal_record_id": "row", "certificates": [{"document_id": "9", "name": "9.pdf",
+                                                                  "title": "Transcript"}]}
+        self.run_certificates(record, attached={"1"})
+        self.assertEqual(record["certificates"], [{"document_id": "9", "name": "9.pdf", "title": "Transcript"}])
+
+    def test_the_name_is_kept_through_pre_approve(self):
+        from sqlalchemy.orm import attributes
+
+        from openg2p_registry_da_extension.register_domain.services import required_fields
+
+        payload = mock.Mock(change_payload=[
+            {"edit_action": "ADD", "internal_record_id": "row", "education_level": "DEGREE", "passout_year": 2010,
+             "certificates": [self.new_file(title="BSc degree certificate")]},
+        ])
+        session = mock.Mock(get=mock.AsyncMock(return_value=payload))
+
+        async def no_sections(_register_id):
+            return []
+
+        async def attached_ids(_record):
+            return set()
+
+        service = q.G2PRegisterDomainServiceQualification.__new__(q.G2PRegisterDomainServiceQualification)
+        with mock.patch.object(required_fields, "load_sections", no_sections), \
+                mock.patch.object(q, "_attached_ids", attached_ids), \
+                mock.patch.object(q, "_check_reference", mock.AsyncMock()), \
+                mock.patch.object(q, "_store_file", return_value={"document_id": "new-1", "name": "degree.pdf"}), \
+                mock.patch.object(q, "_save_pending_documents", mock.AsyncMock()), \
+                mock.patch.object(attributes, "flag_modified"), \
+                mock.patch.object(q.G2PRegisterDomainService, "pre_approve", mock.AsyncMock()) as base:
+            asyncio.run(service.pre_approve(mock.Mock(change_request_id="cr-1"), session))
+            # Run again, as when the change request is validated and then approved:
+            # the stored reference keeps its name.
+            asyncio.run(service.pre_approve(mock.Mock(change_request_id="cr-1"), session))
+        self.assertEqual(payload.change_payload[0]["certificates"],
+                         [{"document_id": "new-1", "name": "degree.pdf", "title": "BSc degree certificate"}])
+        self.assertEqual(base.await_count, 2)
 
 
 class ImportTemplateTests(unittest.TestCase):

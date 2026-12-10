@@ -12,7 +12,10 @@ and for one uploaded first and sent by its document id.
 Certificates: the platform's section file uploader covers a section's own file
 widgets, not files inside a table row, so a new file arrives inline in the row
 (base64, {"__type": "File", ...}) and is stored here the way core stores an
-upload. The row keeps [{"document_id": ..., "name": ...}].
+upload. The row keeps [{"document_id": ..., "name": ..., "title": ...}]: "name"
+is the file's name, "title" the name the user gave it ("BSc degree
+certificate"). A new file needs a title; a file the row already carries may
+have none, as files attached before titles were asked for.
 """
 
 import asyncio
@@ -36,6 +39,7 @@ MAX_CERTIFICATES = 3
 # Used when the section metadata names no limits for the file column.
 DEFAULT_EXTENSIONS = ("pdf", "jpg", "jpeg", "png", "webp")
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
+DEFAULT_NAME_MAX = 100
 # Passout year is an Ethiopian calendar year, like the year of birth.
 MIN_PASSOUT_YEAR_EC = 1950
 REQUIRED = (
@@ -139,8 +143,14 @@ def _find_file_column(node):
 def file_limits(sections: list) -> dict:
     """What a certificate may be: the file column's "oan-file-rules" in the
     section metadata (accept, maxSize in bytes, maxFiles). The form reads the
-    same options, so the form and the API refuse the same files."""
-    limits = {"extensions": set(DEFAULT_EXTENSIONS), "max_bytes": DEFAULT_MAX_BYTES, "max_files": MAX_CERTIFICATES}
+    same options, so the form and the API refuse the same files. The length of
+    a file's name (title) is "nameMaxLength"."""
+    limits = {
+        "extensions": set(DEFAULT_EXTENSIONS),
+        "max_bytes": DEFAULT_MAX_BYTES,
+        "max_files": MAX_CERTIFICATES,
+        "name_max": DEFAULT_NAME_MAX,
+    }
     for _name, schema, _is_list in sections or []:
         column = _find_file_column(_json(schema))
         if not column:
@@ -156,6 +166,8 @@ def file_limits(sections: list) -> dict:
             limits["max_bytes"] = as_int(options.get("maxSize"))
         if as_int(options.get("maxFiles")):
             limits["max_files"] = as_int(options.get("maxFiles"))
+        if as_int(options.get("nameMaxLength")):
+            limits["name_max"] = as_int(options.get("nameMaxLength"))
         break
     return limits
 
@@ -173,6 +185,23 @@ def check_file(name: str, size: int | None, limits: dict) -> None:
             f"Certificates & documents: {name} is larger than {megabytes:g} MB. "
             "Choose a smaller file, or scan it again at a lower resolution."
         )
+
+
+def check_title(item: dict, filename: str, required: bool, limits: dict) -> str:
+    """The name the user gave a file ("BSc degree certificate"), with its spaces
+    tidied. Refused when longer than the column allows, or missing where one is
+    required. Names need not differ from each other."""
+    title = item.get("title")
+    title = " ".join(title.split()) if isinstance(title, str) else ""
+    if len(title) > limits["name_max"]:
+        validation_error(
+            f"Certificates & documents: the name of {filename} is longer than {limits['name_max']} characters."
+        )
+    if required and not title:
+        validation_error(
+            f"Certificates & documents: enter a name for {filename}, for example BSc degree certificate."
+        )
+    return title
 
 
 # Stored documents already checked, so a change request validated on creation
@@ -251,17 +280,22 @@ async def _certificates(record: dict, limits: dict) -> None:
             name = str(item.get("name") or "certificate")
             encoded = str(item.get("data") or "")
             check_file(name, (len(encoded) * 3) // 4 - encoded[-2:].count("="), limits)
-            kept.append(_store_file(item, record.get("created_by")))
+            title = check_title(item, name, True, limits)
+            # _store_file returns a copy: the same bytes under another name keep
+            # one document and each their own title.
+            entry = _store_file(item, record.get("created_by"))
+            entry["title"] = title
+            kept.append(entry)
         elif item.get("document_id"):
             document_id = str(item["document_id"])
+            name = str(item.get("name") or item.get("source_filename") or "certificate")
+            title = check_title(item, name, document_id not in attached, limits)
             if document_id not in attached:
                 await _check_reference(document_id, limits)
-            kept.append(
-                {
-                    "document_id": document_id,
-                    "name": str(item.get("name") or item.get("source_filename") or "certificate"),
-                }
-            )
+            entry = {"document_id": document_id, "name": name}
+            if title:
+                entry["title"] = title
+            kept.append(entry)
     if len(kept) > limits["max_files"]:
         validation_error(
             f"Certificates & documents: up to {limits['max_files']} files can be attached to one record. Remove one."

@@ -61,6 +61,11 @@ the git log and the pull requests.
 - DA-603: a DA has at most one Father and one Mother among its family members / dependents (`REL_FATHER`,
   `REL_MOTHER`; `oan-once-per-record` on the relationship column). The rule applies on form save and submit and on
   change requests from the staff portal and DA Services. A DA that already has two is not blocked from other changes.
+- Education: each certificate or document file of an education record has a name (`title`, up to 100 characters,
+  `nameMaxLength` in the column's `oan-file-rules`). In the "Add education record" dialog the name is typed first,
+  then "Add file"; a saved file's name can be changed. The Education table shows the names instead of "Attached".
+  The name is required for every new file, on the form and in the staff API (DA Services: send `title` with a new
+  file, see `docs/da-services-staff-api.md` §2.3b); files saved before have none and do not block a save.
 
 ### Removed
 

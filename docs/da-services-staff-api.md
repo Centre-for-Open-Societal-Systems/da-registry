@@ -296,7 +296,7 @@ register id as `section_register_id` and the person's `internal_record_id` as
 
 | `section_id` | `section_register_id` | Fields (required in **bold**) |
 |---|---|---|
-| `da_qualification_section_05` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fa0` | **`education_level`**, **`passout_year`** (Ethiopian calendar year, 1950 to this year), `certificates` (up to 3 files, 2 MB each) |
+| `da_qualification_section_05` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fa0` | **`education_level`**, **`passout_year`** (Ethiopian calendar year, 1950 to this year), `certificates` (up to 3 files, 2 MB each, each with a name: `title`) |
 | `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name), **`relationship`** (`DA_RELATIONSHIP`; at most one `REL_FATHER` and one `REL_MOTHER` per DA), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
 
 ```json
@@ -319,16 +319,26 @@ Send one record per item in `section_payload`; `UPDATE` with the record's own
 replaces the submission's list for that section: a saved record left out of
 `section_payload` is deleted, so send the whole list.
 
-**Certificates** of a record are a list of at most three files. A new file goes
-inline as `{"__type": "File", "name": "degree.pdf", "type": "application/pdf",
-"size": 12345, "lastModified": 0, "data": "<base64>"}`; the registry stores it
-(PDF, JPG, PNG or WebP, up to 2 MB) and keeps `[{"document_id": "...", "name": "degree.pdf"}]`.
-A file uploaded first with `/documents/upload_documents` and sent as
-`{"document_id", "name"}` must exist and passes the same type and size check.
-To keep a saved file send it back as it was read. The registry keeps the file
-only: a certificate's issuer, dates and verification stay in DA Services, so
-send a certificate only once DA Services has verified it, and name the file
-after the certificate.
+**Certificates** of a record are a list of at most three files. Each file has a
+name, `title` ("BSc degree certificate"), up to 100 characters; names need not
+differ. A new file goes inline as `{"__type": "File", "name": "degree.pdf",
+"type": "application/pdf", "size": 12345, "lastModified": 0, "data": "<base64>",
+"title": "BSc degree certificate"}`; the registry stores it (PDF, JPG, PNG or
+WebP, up to 2 MB) and keeps `[{"document_id": "...", "name": "degree.pdf",
+"title": "BSc degree certificate"}]`. `name` stays the file's own name (its type
+is read from it). A file uploaded first with `/documents/upload_documents` and
+sent as `{"document_id", "name", "title"}` must exist and passes the same type
+and size check. To keep a saved file send it back as it was read; a new `title`
+on it renames it. The registry keeps the file and its name only: a
+certificate's issuer, dates and verification stay in DA Services, so send a
+certificate only once DA Services has verified it.
+
+Changed on 10 Dec 2026: `title` is **required** for each new file, inline or by
+a `document_id` the record does not carry yet. Without it, or with more than
+100 characters, the save or change request answers `response_status: ERROR`
+with `Certificates & documents: enter a name for degree.pdf, for example BSc
+degree certificate.` A file saved before this date may have no `title`; sent
+back as it was read it is accepted.
 
 **Dependents** have no status in the registry; send one once DA Services has
 approved it. A DA has at most one Father (`REL_FATHER`) and one Mother

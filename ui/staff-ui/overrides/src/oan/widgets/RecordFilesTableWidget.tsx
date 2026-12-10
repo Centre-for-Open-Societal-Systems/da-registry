@@ -1,6 +1,6 @@
 'use client';
 
-import { createElement, useCallback, useState } from 'react';
+import { createElement, useCallback, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
     DialogTableWidget,
@@ -8,31 +8,15 @@ import {
     useWidgetContext,
     type WidgetRootState,
 } from '@openg2p/registry-widgets';
-import { documentUrl, isSerializedFile, openSerializedFile } from './files';
+import { asList, documentUrl, fileLabel, isSerializedFile, openSerializedFile, type StoredFile } from './files';
 
 type Config = Record<string, any>;
-type StoredFile = { document_id: string; name?: string };
 
 export const FILE_LIST_CELL = 'oan-file-list-cell';
 
 const LABELS: Record<string, string> = {
     documents_view: 'View',
     documents_not_available: 'The file could not be opened. Try again.',
-};
-
-const isStored = (value: unknown): value is StoredFile =>
-    !!value && typeof value === 'object' && typeof (value as StoredFile).document_id === 'string';
-
-const filesOf = (value: unknown): unknown[] => {
-    let list = value;
-    if (typeof list === 'string') {
-        try {
-            list = JSON.parse(list);
-        } catch {
-            return [];
-        }
-    }
-    return Array.isArray(list) ? list.filter((item) => isSerializedFile(item) || isStored(item)) : [];
 };
 
 // "SENIOR_DA" -> "Senior da": a code is all the table's row has for a dropdown.
@@ -46,9 +30,15 @@ const readable = (value: unknown): string => {
 /**
  * The platform's table with "Add record", plus the files of its rows.
  *
- * The table shows a cell as text, so a row's files (a column of type
- * "oan-file-list-cell") read "Attached" and could only be opened through Edit
- * details. Under the table this lists each row's files with a View button, on
+ * The table shows a cell as text, except a select or a "parent-lookup" cell,
+ * which it draws as a widget. So the table is handed the file column (type
+ * "oan-file-list-cell") as a "parent-lookup" with widget-variant
+ * "oan-file-list-cell": its cells then show the names of the row's files, and
+ * its dialog field is the file list (both routed in register.ts). The section
+ * metadata keeps "oan-file-list-cell", so a staff UI without this widget still
+ * shows the file field, and the cell reads "Attached".
+ *
+ * Under the table this lists each row's files, by name, with a View button, on
  * the register page and on the form alike. A table without such a column, or
  * with no file, is the platform's table unchanged.
  *
@@ -71,8 +61,23 @@ export function RecordFilesTableWidget(props: { config: Config }) {
         [t],
     );
 
-    const table = createElement(DialogTableWidget, props as never);
     const columns: Config[] = Array.isArray(config['widget-data-columns']) ? config['widget-data-columns'] : [];
+    // A new config only when the metadata changes: the dialog's fields are
+    // memoized on their column.
+    const tableConfig = useMemo(() => {
+        const list: Config[] = Array.isArray(config['widget-data-columns']) ? config['widget-data-columns'] : [];
+        if (!list.some((column) => column.widget === FILE_LIST_CELL)) return config;
+        return {
+            ...config,
+            'widget-data-columns': list.map((column) =>
+                column.widget === FILE_LIST_CELL
+                    ? { ...column, widget: 'parent-lookup', 'widget-variant': FILE_LIST_CELL }
+                    : column,
+            ),
+        };
+    }, [config]);
+
+    const table = createElement(DialogTableWidget, { ...props, config: tableConfig } as never);
     const fileColumn = columns.find((column) => column.widget === FILE_LIST_CELL);
     if (!fileColumn) return table;
 
@@ -88,12 +93,18 @@ export function RecordFilesTableWidget(props: { config: Config }) {
         .flatMap((row, rowIndex) => {
             const [first, ...rest] = labelColumns.map((key) => readable((row as Config)[key])).filter(Boolean);
             const rowLabel = first ? first + (rest.length ? ` (${rest.join(', ')})` : '') : `#${rowIndex + 1}`;
-            return filesOf((row as Config)[String(fileColumn['column-key'])]).map((file, fileIndex) => ({
-                key: `${rowIndex}-${fileIndex}`,
-                rowLabel,
-                file,
-                name: isSerializedFile(file) ? file.name : (file as StoredFile).name || 'file',
-            }));
+            return asList((row as Config)[String(fileColumn['column-key'])]).map((file, fileIndex) => {
+                const fileName = (file as { name?: string }).name || 'file';
+                const name = fileLabel(file);
+                return {
+                    key: `${rowIndex}-${fileIndex}`,
+                    rowLabel,
+                    file,
+                    name,
+                    // The file's own name, shown after a name the user gave it.
+                    fileName: name === fileName ? '' : fileName,
+                };
+            });
         });
     if (!entries.length) return table;
 
@@ -121,6 +132,7 @@ export function RecordFilesTableWidget(props: { config: Config }) {
                 .oan-record-files-row:first-of-type { border-top: 0; }
                 .oan-record-files-of { flex: 0 0 220px; color: var(--owt-widget-helptext-color, #6b7280); }
                 .oan-record-files-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .oan-record-files-file { margin-left: 8px; font-size: 12px; color: var(--owt-widget-helptext-color, #6b7280); }
                 .oan-record-files-row button {
                     height: 30px; padding: 0 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
                     background: var(--owt-btn-secondary-bg, #fff); color: var(--owt-btn-secondary-color, #374151);
@@ -133,9 +145,13 @@ export function RecordFilesTableWidget(props: { config: Config }) {
             <div className="oan-record-files-list">
                 {title && <div className="oan-record-files-title">{title}</div>}
                 {entries.map((entry) => (
-                    <div key={entry.key} className="oan-record-files-row" title={entry.name}>
+                    <div key={entry.key} className="oan-record-files-row"
+                         title={entry.fileName ? `${entry.name} (${entry.fileName})` : entry.name}>
                         <span className="oan-record-files-of">{entry.rowLabel}</span>
-                        <span className="oan-record-files-name">{entry.name}</span>
+                        <span className="oan-record-files-name">
+                            {entry.name}
+                            {entry.fileName && <span className="oan-record-files-file">{entry.fileName}</span>}
+                        </span>
                         <button type="button" onClick={() => void view(entry.file)}>{label('documents_view')}</button>
                     </div>
                 ))}
