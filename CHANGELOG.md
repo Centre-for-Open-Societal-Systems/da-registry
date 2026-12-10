@@ -31,6 +31,11 @@ the git log and the pull requests.
   minimum yet. `ci/README.md`: where each check runs (#87).
 - `docs/deployment.md`, including the reporting views, `docs/release.md` and this changelog.
 
+### Fixed
+
+- The log line the import enricher writes for each file row and each DA Services record no longer carries the Fayda
+  ID. It names the Kebele and, for DA Services, the record's `reference_id`.
+
 ### Known issues
 
 - The import template writes `source` into each education record, and the Qualification register has no `source`

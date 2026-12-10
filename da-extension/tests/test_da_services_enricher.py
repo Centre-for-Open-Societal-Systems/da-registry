@@ -77,6 +77,18 @@ class TestDAServicesEnricher(unittest.TestCase):
         self.resolve_by_id.assert_called_once_with("kebele-ET010101101001")
         self.resolve.assert_not_called()
 
+    def test_the_log_line_keeps_the_reference_and_names_no_person(self):
+        message = dict(MESSAGE, da=dict(MESSAGE["da"], fayda_id="9" * 16))  # made up
+        with self.assertLogs(module._logger, "INFO") as logs:
+            out = self.enrich(message, session=None)
+        text = "\n".join(logs.output)
+        self.assertIn("DA Services record FR-DA-0001 enriched: kebele Adi Hageray", text)
+        self.assertNotRegex(text, r"\d{16}")
+        for field in ("foundational_id", "first_name", "middle_name", "last_name", "mobile_number",
+                      "telegram_number", "alternate_number", "email"):
+            if out.get(field):
+                self.assertNotIn(str(out[field]), text, field)
+
     def test_location_by_names_when_no_kebele_id(self):
         da = {k: v for k, v in MESSAGE["da"].items() if k != "kebele_id"}
         da.update(region="Tigray", zone="North Western", woreda="Tahtay Adiyabo", kebele="Adi Hageray")
