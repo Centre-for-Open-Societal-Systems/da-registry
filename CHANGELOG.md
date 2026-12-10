@@ -26,6 +26,15 @@ the git log and the pull requests.
   change of that section.
 - The chart pin moves to `openg2p-da-registry` 1.0.0-dev.24, whose ID generator issues IDs of type `staff`.
 - `import-templates/Staff_Import_Template.xlsx` and `.csv`.
+- One email and one phone number per person, across the DA and the Staff registers (DA-610): a record is refused when
+  its email or its phone number already belongs to an active record of either register or to a submission waiting for
+  approval or to a change request waiting for approval, on the web form, a file import, the DA Services push and a
+  change request, and again when the form is sent for approval (also for file rows and pushes, which the worker submits)
+  and when a change request is applied. Only a new or changed value is checked, so a record that already shared a value
+  can still be saved. The reason names the field, not the value. Phone numbers are compared by their nine national digits, whichever way they are written; the Telegram
+  and the alternate number are not compared. DA Services sees the two as the new exception types `DUPLICATE_EMAIL` and
+  `DUPLICATE_PHONE`. Records that already share an email or a number are left as they are; see "One email and one
+  phone number per person" in the README.
 - Invite mail for a new Keycloak account: after the registry creates the account of an approved person, Keycloak
   mails them a link to set their own password. Nobody can sign in before the link is used. A mail that fails is
   recorded and tried again. On by default; `DA_KEYCLOAK_INVITE_EMAIL=false` switches it off for a realm without

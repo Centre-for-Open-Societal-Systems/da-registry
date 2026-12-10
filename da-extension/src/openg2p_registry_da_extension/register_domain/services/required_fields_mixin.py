@@ -35,6 +35,8 @@ from openg2p_registry_da_extension.register_domain.services.required_fields impo
     row_problems,
     section_name_of,
 )
+
+from openg2p_registry_da_extension import contact_uniqueness
 from openg2p_registry_da_extension.register_domain.services import location_depth
 from openg2p_registry_da_extension.register_domain.services.validation_rules import is_interactive
 
@@ -208,6 +210,17 @@ class RequiredFieldsMixin:
         ids = rows.keys() if isinstance(rows, dict) else (getattr(r, "internal_record_id", None) for r in rows)
         return {str(i) for i in ids if i}
 
+    @staticmethod
+    async def _check_contacts_at_submit(record: dict, session=None) -> None:
+        """One email and one phone number per person (contact_uniqueness),
+        asked again when the form is sent for approval: a draft does not hold
+        its values, so two drafts may carry the same email or number, and the
+        first to be submitted keeps it. On the submit's own session, so that
+        two submits of one value take turns."""
+        message = await contact_uniqueness.taken(record, session)
+        if message:
+            validation_error("Cannot submit for approval. " + message)
+
     async def finalize_submission_with_session(
         self, submission_id, session, finalized_by=None, bearer_token=None, requester_sub=None,
     ):
@@ -247,6 +260,7 @@ class RequiredFieldsMixin:
                 _add(found, name, problems(schema, {**parent, **record}, absent_is_missing=True))
         if found:
             validation_error("Cannot submit for approval. " + _sentence(found))
+        await self._check_contacts_at_submit(parent, session)
         return await super().finalize_submission_with_session(
             submission_id, session, finalized_by, bearer_token=bearer_token, requester_sub=requester_sub,
         )

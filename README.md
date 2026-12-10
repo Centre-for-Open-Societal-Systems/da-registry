@@ -87,6 +87,22 @@ one file that race each other are caught again at approval (the approver sees
 the duplicate in the submission's deduplication results) and finally by the
 unique index on active register rows.
 
+One email and one phone number per person, across the DA and the Staff registers (`contact_uniqueness.py`): an email
+is a person's sign-in, and Keycloak keeps one account per email; a phone number is how a person is reached. A save (web
+form, file import, DA Services push, change request) is refused when the email or the phone number already belongs to
+an active record of either register, to a submission of either register that is waiting for approval, or to a change
+request of another record that is waiting for approval, with the reason ("This email is already registered as DA-…",
+"This phone number is already registered as STAFF-…"; the value itself is left out, because the platform logs the
+reason). A change request is asked again when it is applied. A draft, a
+rejected submission and a record that is no longer active do not hold a value. Emails are compared without regard to
+capitals and spaces; phone numbers by their nine national digits, so `0911234567`, `+251911234567` and `911234567` are
+one number. Only the phone number itself is one person's: the Telegram and the alternate number may be shared. The form
+is asked again when it is sent for approval, and two submits of one value take turns, so of two drafts or two rows of
+one file with the same email or number only the first goes on. Each register table also has a unique index on the
+emails, and one on the phone numbers, of its active records; an index is left out, with a warning at startup, where
+active records already share a value. Those records are left as they are, and they can still be saved:
+only a new or changed email or number is checked, so a record keeps the value it already has.
+
 ## The Staff register
 
 A second register of the same registry: the staff of the Ministry of Agriculture

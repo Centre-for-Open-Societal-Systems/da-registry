@@ -5,9 +5,11 @@ from datetime import date
 from openg2p_registry_core.services import G2PRegisterDomainService
 from sqlalchemy import text
 
+from .change_target import change_target
 from .choice_check import validate_choices
 from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
+from ... import contact_uniqueness
 from .fayda_uniqueness import duplicate_message, find_fayda_owner
 from . import location_depth, position_rights
 from .required_fields import DA_REGISTER_ID, describe, hidden_fields, is_blank, load_sections, problems
@@ -66,6 +68,7 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             await self._validate_reports_to(record)
             await validate_choices(record, sections)
             await self._check_fayda_unique(record)
+            await self._check_contacts_unique(record)
             await self._sync_flattened_geo_names(record)
 
     # ------------------------------------------------------------ validation --
@@ -384,6 +387,18 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         if message:
             validation_error(message)
 
+    @staticmethod
+    async def _check_contacts_unique(record: dict) -> None:
+        """One email and one phone number per person: refuse a value that an
+        active record or a live submission of the DA or the Staff register
+        already holds (see contact_uniqueness)."""
+        # The record a change request is for, when the row does not name it:
+        # a section is sent whole, so a row carries the record's own number.
+        own = change_target.get() or str(record.get("internal_record_id") or "")
+        message = await contact_uniqueness.taken({**record, "internal_record_id": own})
+        if message:
+            validation_error(message)
+
     async def _sync_flattened_geo_names(self, record: dict) -> None:
         """Flatten geo_code_hierarchy_json into region/zone/woreda/kebele_name
         so the list view and filters can use plain columns."""
@@ -429,6 +444,16 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         "region_name", "zone_name", "woreda_name", "kebele_name",
         "region_code", "zone_code", "woreda_code", "kebele_code",
     )
+
+    async def pre_approve(self, change_request, session):
+        """One email and one phone number per person (contact_uniqueness),
+        asked again when the change is applied: the value was free when the
+        change request was made, and someone may have taken it while the
+        request waited for its approvers."""
+        await super().pre_approve(change_request, session)
+        message = await contact_uniqueness.taken_by_change_request(change_request, session)
+        if message:
+            validation_error("Cannot apply this change. " + message)
 
     async def post_approve(self, change_request, session):
         """A change request stores only what the form sent: the Kebele id and
