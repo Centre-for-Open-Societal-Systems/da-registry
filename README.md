@@ -100,8 +100,8 @@ one number. Only the phone number itself is one person's: the Telegram and the a
 is asked again when it is sent for approval, and two submits of one value take turns, so of two drafts or two rows of
 one file with the same email or number only the first goes on. Each register table also has a unique index on the
 emails, and one on the phone numbers, of its active records; an index is left out, with a warning at startup, where
-active records already share a value. Those records are left as they are, and saving the contact section of one of
-them is refused until its email or number is its own.
+active records already share a value. Those records are left as they are, and they can still be saved:
+only a new or changed email or number is checked, so a record keeps the value it already has.
 
 ## The Staff register
 

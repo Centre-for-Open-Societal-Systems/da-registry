@@ -30,7 +30,8 @@ the git log and the pull requests.
   its email or its phone number already belongs to an active record of either register or to a submission waiting for
   approval or to a change request waiting for approval, on the web form, a file import, the DA Services push and a
   change request, and again when the form is sent for approval (also for file rows and pushes, which the worker submits)
-  and when a change request is applied. The reason names the field, not the value. Phone numbers are compared by their nine national digits, whichever way they are written; the Telegram
+  and when a change request is applied. Only a new or changed value is checked, so a record that already shared a value
+  can still be saved. The reason names the field, not the value. Phone numbers are compared by their nine national digits, whichever way they are written; the Telegram
   and the alternate number are not compared. DA Services sees the two as the new exception types `DUPLICATE_EMAIL` and
   `DUPLICATE_PHONE`. Records that already share an email or a number are left as they are; see "One email and one
   phone number per person" in the README.

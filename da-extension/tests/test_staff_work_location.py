@@ -351,7 +351,10 @@ class AChangeOfDesignationTests(unittest.TestCase):
         self.assertIn("choose the Woreda", self.refused({"position": "WOREDA_SUPERVISOR"}, stored))
 
     def test_a_change_request_without_the_designation_reads_no_location(self):
-        record = self.change({"mobile_number": "0911223344"}, {"position": "BUREAU_HEAD", **IN_REGION})
+        from openg2p_registry_da_extension import contact_uniqueness
+
+        with mock.patch.object(contact_uniqueness, "kept", mock.AsyncMock(return_value=True)):
+            record = self.change({"mobile_number": "0911223344"}, {"position": "BUREAU_HEAD", **IN_REGION})
         asked = [field for _record_id, fields in record["_asked"] for field in fields]
         self.assertNotIn("geo_code_hierarchy_json", asked)
 

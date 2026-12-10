@@ -30,6 +30,19 @@ SERVICES = (
 VALUES = ((EMAIL, "a@example.org"), (PHONE, "0911234567"))
 
 
+# By default the register holds no value for the record being saved, so every
+# value is looked up; TestAKeptValue covers the record that keeps its value.
+_NOT_KEPT = mock.patch.object(cu, "kept", mock.AsyncMock(return_value=False))
+
+
+def setUpModule():
+    _NOT_KEPT.start()
+
+
+def tearDownModule():
+    _NOT_KEPT.stop()
+
+
 def each(*, services=False):
     """(name of the case, [service,] rule, value) for every rule, and for every service when asked."""
     for rule, value in VALUES:
@@ -414,6 +427,56 @@ class TestTheWorker(unittest.TestCase):
         source = inspect.getsource(package)
         self.assertIn("install_da_intake_guard()", source)
         self.assertIn("worker_process_init", source)
+
+
+class TestAKeptValue(unittest.TestCase):
+    """Only a new or changed value is looked up: a record that already shared a
+    value before the rule can still be saved, and nothing new can be shared."""
+
+    def test_a_value_the_record_already_has_is_not_looked_up(self):
+        for case, service, rule, value in each(services=True):
+            with self.subTest(case):
+                with mock.patch.object(cu, "kept", mock.AsyncMock(return_value=True)) as kept:
+                    lookup = check(service, {"internal_record_id": "rec-1", rule.column: value}, ("DA-7", None))
+                kept.assert_awaited()
+                lookup.assert_not_awaited()
+
+    def test_a_changed_value_is_looked_up(self):
+        for case, service, rule, value in each(services=True):
+            with self.subTest(case):
+                with self.assertRaises(G2PRegistryException):
+                    check(service, {"internal_record_id": "rec-1", rule.column: value}, ("DA-7", None))
+
+    def test_a_new_record_is_not_asked_what_it_keeps(self):
+        with mock.patch.object(cu, "kept", mock.AsyncMock(return_value=True)) as kept:
+            with self.assertRaises(G2PRegistryException):
+                check(SERVICES[0][1], {"mobile_number": "0911234567"}, ("DA-7", None))
+        kept.assert_not_awaited()
+
+    def stored(self, value):
+        class Conn:
+            def __init__(self):
+                self.calls = []
+
+            async def execute(self, statement, params):
+                sql = str(statement); self.calls.append((sql, params))
+                result = mock.Mock()
+                if "information_schema" in sql:
+                    result.scalars.return_value = list(params["names"])
+                else:
+                    result.first.return_value = None if value is None or "g2p_register_das" not in sql else (value,)
+                return result
+        return Conn()
+
+    def test_the_stored_value_is_compared_as_the_rule_compares_it(self):
+        cases = ((PHONE, "+251 911 234 567", "0911234567", True), (PHONE, "0911234567", "0911234568", False),
+                 (EMAIL, " A@Example.org ", "a@example.org", True), (EMAIL, "a@example.org", "b@example.org", False),
+                 (PHONE, None, "0911234567", False))
+        for rule, stored, sent, expected in cases:
+            with self.subTest(rule.column, stored=stored, sent=sent):
+                conn = self.stored(stored)
+                self.assertIs(asyncio.run(cu._kept(rule, sent, "rec-1", conn)), expected)
+                self.assertTrue(any(params == {"own": "rec-1"} for _sql, params in conn.calls))
 
 
 class TestHowAValueIsCompared(unittest.TestCase):

@@ -105,6 +105,13 @@ class Rule:
             "ORDER BY s.finalized_at LIMIT 1"
         )
 
+    def stored_sql(self, register: Register) -> str:
+        """The value a register already holds for the record itself, whatever its status."""
+        return (
+            f'SELECT "{self.column}" FROM "public"."{register.register_table}" '
+            'WHERE "internal_record_id"::text = :own LIMIT 1'
+        )
+
     def change_request_sql(self) -> str:
         """A change request of another record that waits for approval and
         carries the value in one of its rows."""
@@ -187,6 +194,11 @@ async def taken(record: dict, session=None) -> str | None:
         value = record.get(rule.column)
         if not value or not rule.key(value):
             continue
+        if own and await kept(rule, value, own, session):
+            # The record keeps the value it has: only a new or changed value is
+            # asked about, so a record that shared a value before this rule can
+            # still be saved, and nothing new can be shared.
+            continue
         if session is not None:
             await session.execute(text(rule.lock_sql), {"value": rule.key(value)})
         registered, other = await find_owner(rule, value, own, session)
@@ -194,6 +206,26 @@ async def taken(record: dict, session=None) -> str | None:
         if message:
             return message
     return None
+
+
+async def kept(rule: Rule, value, own_record_id: str, session=None) -> bool:
+    """True when the register already holds this value for the record itself."""
+    if session is not None:
+        return await _kept(rule, value, own_record_id, session)
+    async with dbengine.get().connect() as conn:
+        return await _kept(rule, value, own_record_id, conn)
+
+
+async def _kept(rule: Rule, value, own_record_id: str, conn) -> bool:
+    names = [r.register_table for r in REGISTERS]
+    present = set((await conn.execute(_TABLES_SQL, {"names": names})).scalars())
+    for register in REGISTERS:
+        if register.register_table not in present:
+            continue
+        row = (await conn.execute(text(rule.stored_sql(register)), {"own": own_record_id})).first()
+        if row is not None:
+            return rule.key(row[0]) == rule.key(value)
+    return False
 
 
 async def find_owner(rule: Rule, value, own_record_id: str, session=None) -> tuple[str | None, str | None]:
