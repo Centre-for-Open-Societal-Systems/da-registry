@@ -54,6 +54,10 @@ the git log and the pull requests.
 - DA-601: the home address takes up to 200 characters (was 100), on the form and in the API, for DA and Staff.
 - DA-590: the Fayda ID (FAN) box on the DA and Staff forms keeps digits only, so a FAN typed or pasted the way the
   card prints it (with spaces or dashes) is accepted. It still needs exactly 16 digits.
+- DA-598: the joining date must come after the date of birth, for DA and Staff: on the form (the two pickers bound
+  each other), on save, submit and change request, in a file import and in a DA Services push (listed as
+  `INVALID_FIELD`). With only the month and year of birth it is compared by Ethiopian month, or by year when only the
+  year is known. No minimum age.
 
 ### Removed
 

@@ -39,6 +39,7 @@ from openg2p_registry_core.interfaces import G2PPayloadEnricherInterface
 from sqlalchemy.orm import Session
 
 from ...geo_codes import geo_codes
+from ...register_domain.services.domain_validation_utils import joined_before_birth
 from ...register_domain.services.required_fields import incomplete_reason, load_sections_sync
 from . import master_data_api
 
@@ -337,8 +338,9 @@ class StaffImportFileEnricherService(G2PPayloadEnricherInterface):
         geo = work_location(row, location_level(location_rule(sections), position))
         record = build_record(row, geo, lists)
         # What the Staff form requires (widget-required, with its conditions),
-        # checked on the whole record; the reason is recorded against the row.
-        reason = incomplete_reason(record, sections)
+        # checked on the whole record, and a joining date after the birth; the
+        # reason is recorded against the row.
+        reason = incomplete_reason(record, sections) or joined_before_birth(record)
         if reason:
             raise ValueError(reason)
         # No personal data here: the worker logs the ingest ID around this call.

@@ -132,6 +132,34 @@ class DateTests(unittest.TestCase):
         refused(self, {"joined_date": tomorrow}, "Joining date: the date is in the future.")
 
 
+class JoinedAfterBirthTests(unittest.TestCase):
+    """DA-598: the joining date comes after the birth. No minimum age."""
+
+    def test_a_joining_date_on_or_before_the_birth_is_refused(self):
+        refused(self, {"birth_date": "1990-05-01", "joined_date": "1990-05-01"}, "Joining date: the date is on or before the date of birth")
+        refused(self, {"birth_month_ec": 4, "birth_year_ec": 1985, "joined_date": "1992-12-20"}, "Joining date: the date is on or before")
+        validate({"birth_date": "1990-05-01", "joined_date": "1990-05-02"})
+        validate({"birth_month_ec": 4, "birth_year_ec": 1985, "joined_date": "1993-01-09"})
+
+    def test_one_date_alone_is_checked_against_the_stored_other_one(self):
+        read = mock.AsyncMock(return_value={"birth_date": "1990-05-01", "birth_month_ec": 8, "birth_year_ec": 1982})
+        with mock.patch.object(staff, "stored_values", read):
+            with self.assertRaises(G2PRegistryException) as ctx:
+                asyncio.run(Service._validate_joined_after_birth({"internal_record_id": "rec-1", "joined_date": "1990-04-01"}))
+            self.assertIn("Joining date: the date is on or before the date of birth", str(ctx.exception))
+            self.assertEqual(read.await_args.args, ("rec-1", ["birth_date", "birth_month_ec", "birth_year_ec"]))
+            read.reset_mock()
+            asyncio.run(Service._validate_joined_after_birth({"internal_record_id": "rec-1", "email": "a@b.org"}))
+            asyncio.run(Service._validate_joined_after_birth({"joined_date": "2015-09-11"}))  # no record to read
+            read.assert_not_awaited()
+
+    def test_the_form_pickers_bound_each_other(self):
+        from test_staff_register import IDENTITY, SERVICE, widget
+
+        self.assertEqual(widget(SERVICE, "joined_date")["widget-data-options"]["minDateField"], f"{REG}.birth_date")
+        self.assertEqual(widget(IDENTITY, "birth_date")["widget-data-options"]["maxDateField"], f"{REG}.joined_date")
+
+
 class RequiredTests(unittest.TestCase):
     def test_a_required_field_left_blank_is_refused_for_a_form_someone_fills_in(self):
         refused(self, {"first_name": "", "foundational_id": ""}, "Required: Personal details: fill in Name, Fayda ID (FAN)")

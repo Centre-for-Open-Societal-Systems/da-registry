@@ -123,7 +123,7 @@ registry shows up without a Frappe change. Today the DA form has six sections, i
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
-| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status`, **`birth_month_ec`** (1–13), **`birth_year_ec`** (EC, not in the future) |
+| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status`, **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Position and reporting: **`position`**, `specialisation`, `joined_date`, `reports_to` (§2.3c) |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
@@ -356,7 +356,7 @@ own id as `section_register_id` (like the contact section):
 |---|---|
 | **`position`** | A `DA_POSITION` code. Required. |
 | `specialisation` | A `DA_SPECIALISATION` code. **Required** when the position is `DEVELOPMENT_AGENT` or `SENIOR_DA`. For any other position the form hides it and the registry empties it. |
-| `joined_date` | `YYYY-MM-DD`, not in the future. Optional. |
+| `joined_date` | `YYYY-MM-DD`, not in the future, after the date of birth (by day with `birth_date`, else by Ethiopian month, or year when only `birth_year_ec` is known). A change of either date alone is checked against the stored other one. Optional. |
 | `reports_to` | The DA-ID of the person this one reports to, for example `DA-4071727521`. **Required** for every position but `ADMIN`, on a form, in a file import and in a push: a file row or a push without it, or with a DA-ID no one has, is refused and stays in the exceptions list (§4 of the push contract); it does not go to approval. For `ADMIN` the registry empties it. |
 
 **Who may give a position.** For now any position may be given and changed
