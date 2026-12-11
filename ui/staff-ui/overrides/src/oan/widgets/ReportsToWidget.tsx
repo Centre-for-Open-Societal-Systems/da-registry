@@ -95,6 +95,8 @@ async function post(url: string, body: Record<string, unknown>): Promise<any> {
  *   oan-reports-to-rank (optional, the DA form: 97c_designation_location_reporting.sql):
  *     {field: "<register_id>.position",
  *      ranks: [["DEVELOPMENT_AGENT"], ["SENIOR_DA"], ..., ["ADMIN"]],
+ *      match: {SENIOR_DA: "woreda"} (optional: the level at which people
+ *        report to that designation, over its own work level),
  *      location: {hierarchy: "<register_id>.geo_code_hierarchy_json", levels, default}}
  * The list is the register's own search (the staff UI's /api/register/records),
  * so a user sees the people their role lets them see.
@@ -102,7 +104,8 @@ async function post(url: string, body: Record<string, unknown>): Promise<any> {
  * With "oan-reports-to-rank" the list holds only the active people of a
  * higher designation ("ranks", lowest first; one group is one rank) who work
  * in this record's place at their own level ("levels": a supervisor in the
- * same Woreda, an executive officer in the same Zone; "none": anywhere). The
+ * same Woreda, an executive officer in the same Zone; "none": anywhere; "match"
+ * widens it: a senior DA works in a Kebele and is chosen from the whole Woreda). The
  * designation and the location are read from the form as they are filled in.
  * A designation or a location that changes leaves out a person chosen before
  * who no longer fits. The API checks the same rule (reporting_line.py).
@@ -124,6 +127,18 @@ export function ReportsToWidget({ config }: { config: Config }) {
     const pageSize = Number(lookup.page_size ?? 10);
     const readonly = !!config['widget-readonly'];
     const chosenId = value == null ? '' : String(value).trim();
+    // The person chosen now, for an answer that comes back after another choice.
+    const latestId = useRef(chosenId);
+    latestId.current = chosenId;
+    // False once the widget is gone (Cancel, another tab): a late answer then
+    // writes nothing into the form.
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
     // Where the reason for another place is written, when the form has one.
     const dataPath = config['widget-data-path'];
     const reasonPath = dataPath && typeof dataPath === 'object' ? String((dataPath as Record<string, unknown>).reason ?? '') : '';
@@ -274,10 +289,10 @@ export function ReportsToWidget({ config }: { config: Config }) {
     );
 
     // Whether the person chosen is from another place: the reason box shows then.
-    // null while it is not known.
+    // null while it is not known. Not asked on a read-only form: it shows any reason stored.
     const [outside, setOutside] = useState<boolean | null>(null);
     useEffect(() => {
-        if (!otherPlaces || !chosenId) {
+        if (readonly || !otherPlaces || !chosenId) {
             setOutside(false);
             return;
         }
@@ -289,7 +304,7 @@ export function ReportsToWidget({ config }: { config: Config }) {
         return () => {
             current = false;
         };
-    }, [otherPlaces, chosenId, chosen?.id, chosen?.position, fitKey, fitsHere]);
+    }, [readonly, otherPlaces, chosenId, chosen?.id, chosen?.position, fitKey, fitsHere]);
 
     // The person and the reason, together where the form stores a reason.
     const write = (id: string | null, why: string | null) => {
@@ -477,10 +492,13 @@ export function ReportsToWidget({ config }: { config: Config }) {
             return;
         }
         // From the list of every place: a reason typed before is kept until
-        // the person turns out to be of this place.
+        // the person turns out to be of this place. Not known until the answer
+        // comes; an answer for a person no longer chosen is left out.
+        setOutside(null);
         write(p.id, reason.trim() ? reason : null);
         fitsHere(p.id, p.position)
             .then((fits) => {
+                if (!mounted.current || latestId.current !== p.id) return;
                 setOutside(!fits);
                 if (fits) write(p.id, null);
             })

@@ -8,6 +8,7 @@ The rule is a key of OAN's own on the "Reports to" widget of the DA form
         "field": "<register_id>.position",
         "ranks": [["DEVELOPMENT_AGENT"], ["SENIOR_DA"], ["SUPERVISOR"],
                   ["EXECUTIVE_OFFICER", "COMMUNICATION_OFFICER"], ["ADMIN"]],
+        "match": {"SENIOR_DA": "woreda"},
         "location": {"hierarchy": "<register_id>.geo_code_hierarchy_json",
                      "levels": {...}, "default": "kebele"}
     }
@@ -20,24 +21,29 @@ communication officer to the administrator only. A designation not named is
 not checked.
 
 The place: the person reported to works at the level their own designation
-has (location_depth.py): a senior DA in a Kebele, a supervisor in a Woreda, an
-executive officer in a Zone, the administrator and a communication officer at
-no one place. The person must be in that same Kebele, Woreda or Zone. Places
-are compared by their Master Data ids in the stored location chain
-(geo_code_hierarchy_json), never by name. The levels are the geo widget's
-"oan-location-depth"; "location" in this key is a copy for the form only.
+has (location_depth.py): a supervisor in a Woreda, an executive officer in a
+Zone, the administrator and a communication officer at no one place. The
+person must be in that same Woreda or Zone. A senior DA works in one Kebele
+but is reported to from the whole Woreda: the rule's "match" names that level
+({"SENIOR_DA": "woreda"}, level_of), so the person must be in the senior DA's
+Woreda. Places are compared by their Master Data ids in the stored location
+chain (geo_code_hierarchy_json), never by name. The levels are the geo
+widget's "oan-location-depth"; "location" in this key is a copy for the form
+only.
 
 Someone in another place: on the form, a person may report to someone of a
 higher designation who works elsewhere (a Woreda supervisor on leave), with
 the reason in reports_to_reason ("Reports to" widget, data path key
 "reason"; at most 200 characters). With a reason the place is not checked;
 the designation still is. A file import and a DA Services push cannot bring a
-reason (their templates do not map one), and a record from another system is
-checked without it.
+reason (their templates do not map one): a reason they send is not taken,
+and a stored one counts only while the person reported to stays. A reason for
+a person who fits the place is not kept.
 
 Where it is checked: on every save of the record (form section, change
-request, file import, DA Services push) by the DA domain service, and on
-submit (required_fields_mixin.py). A saved record is checked only when it
+request, file import, DA Services push) by the DA domain service, on submit
+(required_fields_mixin.py), and again when a change request is approved (the
+DA domain service's pre_approve). A saved record is checked only when it
 brings a new or changed person reported to, reason, designation or place; a
 link that broke the rule before it existed is not locked.
 """

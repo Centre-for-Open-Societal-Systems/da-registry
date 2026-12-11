@@ -324,8 +324,9 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         (reporting_line.py): at most 200 characters once trimmed; blank is
         none. It comes from the form only: a record from a file or DA Services
         does not keep one, and without a person reported to there is none. A
-        reason given for a person of this place is kept; it is harmless (the
-        form clears it)."""
+        reason given for a person of this place is dropped
+        (_reporting_line_message). A change request stores what was sent, so
+        the same is done again when it is applied (pre_approve)."""
         field = reporting_line.REASON
         if field not in record:
             return
@@ -350,32 +351,63 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         read from the stored record. A stored reason counts only for the person
         it was given for: a new person reported to without a reason of its own
         is checked for the place. A record from a file or DA Services is
-        checked without a reason. A link that broke the rule before is not
+        checked without a reason of its own; the stored one counts while the
+        person reported to stays. A link that broke the rule before is not
         locked: a save that changes none of these is not checked."""
         rule = reporting_line.find_rule(sections)
         if not rule:
             return
+        fields = G2PRegisterDomainServiceDA._reporting_line_fields(rule)
+        if not any(field in record for field in fields):
+            return
+        stored = await G2PRegisterDomainServiceDA._stored_values(record, fields)
+        message = await G2PRegisterDomainServiceDA._reporting_line_message(
+            record, stored, rule, location_depth.find_rule(sections))
+        if message:
+            validation_error(message)
+
+    @staticmethod
+    def _reporting_line_fields(rule: dict) -> list[str]:
+        return ["reports_to", reporting_line.REASON, reporting_line.position_field(rule), "geo_code_hierarchy_json"]
+
+    @staticmethod
+    async def _reporting_line_message(
+        record: dict, stored: dict, rule: dict, depth_rule: dict | None, session=None,
+    ) -> str | None:
+        """Why the record, over its stored values, breaks the reporting line,
+        or None. Shared by a save (_validate_reporting_line) and the approval
+        of a change request (pre_approve). Leaves the reason in the record as
+        it should be stored: none from a file or DA Services (the stored one
+        stays while the person does), none for a new person without a reason
+        of its own, none without a person reported to, and none for a person
+        who fits the place without one (else it would later spare a move the
+        place check)."""
         position = reporting_line.position_field(rule)
         reason = reporting_line.REASON
-        if not any(field in record for field in ("reports_to", reason, position, "geo_code_hierarchy_json")):
-            return
-        stored = await G2PRegisterDomainServiceDA._stored_values(
-            record, ["reports_to", reason, position, "geo_code_hierarchy_json"])
-        view = {**{k: v for k, v in stored.items() if k not in record and not is_blank(v)}, **record}
         new_person = "reports_to" in record and not _same(record.get("reports_to"), stored.get("reports_to"))
         from_form = not came_from_another_system(record)
-        if not from_form or (new_person and reason not in record):
-            view.pop(reason, None)
+        if not from_form:
+            record.pop(reason, None)
+        elif reason in record:
+            record[reason] = reporting_line.reason_of(record) or None
         if new_person and reason not in record:
             # The stored reason was for the person before: it goes with them, or
             # it would later spare the new person the place check.
             record[reason] = None
-        if is_blank(view.get("reports_to")) or is_blank(view.get(position)):
-            return
-        person = await reporting_line.candidate(str(view["reports_to"]))
+        view = {**{k: v for k, v in stored.items() if k not in record and not is_blank(v)}, **record}
+        if is_blank(view.get("reports_to")):
+            if reason in record:
+                record[reason] = None
+            return None
+        if is_blank(view.get(position)):
+            return None
+        person = await reporting_line.candidate(str(view["reports_to"]), session)
         if person is None:
-            return  # refused by _validate_reports_to when it was sent
-        depth_rule = location_depth.find_rule(sections)
+            return None  # refused by _validate_reports_to when it was sent
+        if view.get(reason) and reporting_line.problem({**view, reason: None}, person, rule, depth_rule) is None:
+            # Sent or stored: a person who now fits the place needs no reason
+            # (the form clears it too), or a later move would skip the check.
+            record[reason] = view[reason] = None
         if stored:
             level = reporting_line.level_of(depth_rule, person.get("position"), rule)
             changed = (
@@ -386,10 +418,8 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
                     record, stored, level, reporting_line.level_of(depth_rule, view.get(position)))
             )
             if not changed:
-                return
-        message = reporting_line.problem(view, person, rule, depth_rule, may_give_reason=from_form)
-        if message:
-            validation_error(message)
+                return None
+        return reporting_line.problem(view, person, rule, depth_rule, may_give_reason=from_form)
 
     @staticmethod
     async def _condition_context(record: dict, sections: list) -> dict:
@@ -533,41 +563,56 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         """One email and one phone number per person (contact_uniqueness),
         asked again when the change is applied: the value was free when the
         change request was made, and someone may have taken it while the
-        request waited for its approvers."""
+        request waited for its approvers. The same for the reporting line
+        (reporting_line.py): the person reported to may have been moved or
+        given another designation meanwhile."""
         await super().pre_approve(change_request, session)
         message = await contact_uniqueness.taken_by_change_request(change_request, session)
         if message:
             validation_error("Cannot apply this change. " + message)
-        await self._drop_reason_of_old_person(change_request, session)
+        await self._check_reporting_line_when_applied(change_request, session)
 
     @staticmethod
-    async def _drop_reason_of_old_person(change_request, session) -> None:
-        """A change request is applied as it was sent, so a request that names a
-        new person reported to without a reason (a staff API caller) would keep
-        the reason given for the person before, and that reason would later
-        spare the new person the place check. Such a row gets an empty reason
-        before it is applied."""
+    async def _check_reporting_line_when_applied(change_request, session) -> None:
+        """The reporting line, asked again on the approval's session, over the
+        record as the register holds it now (_reporting_line_message). A change
+        request is applied as it was sent, not as it was checked, so its reason
+        is also set here as it should be stored: trimmed, and none from a file
+        or DA Services, for a new person without a reason of its own, without a
+        person reported to, or for a person who fits the place."""
         from openg2p_registry_core.models import G2PRegisterChangeRequestPayload
         from sqlalchemy.orm.attributes import flag_modified
 
         payload = await session.get(G2PRegisterChangeRequestPayload, change_request.change_request_id)
+        # Rows that may touch the line; the position field is the rule's, read below.
+        touching = {"reports_to", reporting_line.REASON, "position", "geo_code_hierarchy_json"}
         rows = [r for r in ((payload.change_payload if payload else None) or [])
-                if isinstance(r, dict) and r.get("edit_action") not in ("DELETE", "NO_CHANGE")
-                and "reports_to" in r and reporting_line.REASON not in r]
+                if isinstance(r, dict) and r.get("edit_action") not in ("DELETE", "NO_CHANGE") and touching & r.keys()]
         if not rows:
             return
+        sections = await load_sections(DA_REGISTER_ID)
+        rule = reporting_line.find_rule(sections)
+        if not rule:
+            return
+        fields = G2PRegisterDomainServiceDA._reporting_line_fields(rule)
+        rows = [r for r in rows if any(field in r for field in fields)]
+        if not rows:
+            return
+        columns = ", ".join(f'"{field}"' for field in fields)
         stored = (
             await session.execute(
-                text('SELECT "reports_to" FROM "public"."g2p_register_das" WHERE "internal_record_id" = :id'),
+                text(f'SELECT {columns} FROM "public"."g2p_register_das" WHERE "internal_record_id" = :id'),
                 {"id": change_request.internal_record_id},
             )
-        ).scalar_one_or_none()
-        changed = False
+        ).mappings().first()
+        stored = dict(stored) if stored else {}
+        depth_rule = location_depth.find_rule(sections)
+        before = json.dumps(payload.change_payload, sort_keys=True, default=str)
         for row in rows:
-            if not _same(row.get("reports_to"), stored):
-                row[reporting_line.REASON] = None
-                changed = True
-        if changed:
+            message = await G2PRegisterDomainServiceDA._reporting_line_message(row, stored, rule, depth_rule, session)
+            if message:
+                validation_error("Cannot apply this change. " + message)
+        if json.dumps(payload.change_payload, sort_keys=True, default=str) != before:
             flag_modified(payload, "change_payload")
 
     async def post_approve(self, change_request, session):

@@ -119,13 +119,24 @@ The response lists `tabs[].sections[]`; each section has a `section_id` and a
 `section_ui_schema` with its widgets (`widget-id` = field name,
 `widget-required`, `widget-readonly`, and for drop-downs
 `widget-data-source.options`). Draw the form from it, so a field added in the
-registry shows up without a Frappe change. Today the DA form has five sections, in this order:
+registry shows up without a Frappe change. Two exceptions (from 10 Dec 2026):
+
+- A widget of type `oan-sub-heading` (`heading_designation`,
+  `heading_work_location`, `heading_reporting` in `da_service_section_02`) is
+  a text-only heading. It has no `widget-data-path` and no value: show its
+  `widget-label`, send nothing for it.
+- The `widget-data-path` of `reports_to` is an object,
+  `{"value": "<register>.reports_to", "reason": "<register>.reports_to_reason"}`,
+  not a string: `value` is `reports_to` and `reason` is `reports_to_reason`,
+  which has no widget of its own (§2.3c).
+
+Today the DA form has five sections, in this order:
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
 | `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status`, **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
-| `da_service_section_02` | Designation, location and reporting, one under the other: **`position`**, `specialisation`, `joined_date`; then the Work location, **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`; then `reports_to` and `reports_to_reason` (§2.3c). How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele"). Until 10 Dec 2026 the Work location was a section of its own, `da_location_section_03` |
+| `da_service_section_02` | Designation, location and reporting, one under the other: **`position`**, `specialisation`, `joined_date`; then the Work location, **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`; then `reports_to` and `reports_to_reason` (§2.3c). How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele"). Until 10 Dec 2026 the Work location was a section of its own, `da_location_section_03`; the upgrade moves its change requests (pending ones too) and history to this section |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
 | `da_dependent_section_06` | Family members / dependents: a list, may be empty, with at most one Father and one Mother (§2.3b) |
 
@@ -390,7 +401,7 @@ the Work location too (`geo_lowest_level_value_id`, `geo_code_hierarchy_json`,
 | `specialisation` | A `DA_SPECIALISATION` code. **Required** when the position is `DEVELOPMENT_AGENT` or `SENIOR_DA`. For any other position the form hides it and the registry empties it. |
 | `joined_date` | `YYYY-MM-DD`, not in the future, after the date of birth (by day with `birth_date`, else by Ethiopian month, or year when only `birth_year_ec` is known). A change of either date alone is checked against the stored other one. Optional. |
 | `reports_to` | The DA-ID of the person this one reports to, for example `DA-4071727521`. **Required** for every position but `ADMIN`, on a form, in a file import and in a push: a file row or a push without it, or with a DA-ID no one has, is refused and stays in the exceptions list (§4 of the push contract); it does not go to approval. For `ADMIN` the registry empties it. |
-| `reports_to_reason` | Why the person reported to works in another place, for example `Woreda supervisor on leave`. Up to 200 characters, trimmed; blank is none. Only from the form (a section save or a change request on `da_service_section_02`); a file import and a push cannot send it. See "Someone in another place" below. |
+| `reports_to_reason` | Why the person reported to works in another place, for example `Woreda supervisor on leave`. Up to 200 characters, trimmed; blank is none. Stored only when it is needed: it is emptied when `reports_to` is empty or the person reported to works in this person's place. Only from the form or a registry staff user's change request on `da_service_section_02`; a file import and a push cannot send it, and DA Services must not send it (self-service included, `rbac-registry-roles.md` §6). See "Someone in another place" below. |
 
 **Who may give a position.** For now any position may be given and changed
 through the form, a file import or a push. Rules that keep the positions above
@@ -411,17 +422,19 @@ from 10 Dec 2026). A person of a higher designation, ranked from the lowest:
 `DEVELOPMENT_AGENT` < `SENIOR_DA` < `SUPERVISOR` < `EXECUTIVE_OFFICER` =
 `COMMUNICATION_OFFICER` < `ADMIN`. A development agent may report to anyone
 above; an executive officer or a communication officer to `ADMIN` only. And
-in the same place at that person's own level: a senior DA in the same Kebele,
-a supervisor in the same Woreda, an executive officer in the same Zone, compared
+in the same place at that person's own level: a senior DA or a supervisor in
+the same Woreda (a senior DA works in one Kebele and is reported to from the
+whole Woreda), an executive officer in the same Zone, compared
 by the Master Data ids in `geo_code_hierarchy_json`; `ADMIN` and
 `COMMUNICATION_OFFICER` anywhere. Checked on a save, a change request, a file
 import, a push and on submit, when `reports_to`, `position` or the location is
-new or changed; a link stored before that breaks the rule is not refused until
-one of them changes:
+new or changed, and again when a change request is approved (§5); a link stored
+before that breaks the rule is not refused until one of them changes:
 
 - `Reports to: DA-… does not hold a designation above this person's. Choose a person of a higher designation.`
-- `Reports to: DA-… works in another Woreda. Choose a person of this Woreda.` (Kebele, Woreda or Zone; from the
-  form it goes on `Or, to keep this person, give the reason they are in another place.`)
+- `Reports to: DA-… works in another Woreda. Choose a person of this Woreda.` (Woreda for a senior DA or a
+  supervisor, Zone for an executive officer; from the form it goes on `Or, to keep this person, give the reason
+  they are in another place.`)
 - `Reports to: choose this person's Work location first, down to the Woreda.`
 
 **Someone in another place** (from 10 Dec 2026). On the form, a person may
@@ -432,14 +445,18 @@ who does not work in this one's place needs a "Reason" (shown under their name
 and designation, and on the record page as "Other place: <reason>"). With a
 reason, the place is not checked; the designation still is. Choosing a person
 of this place, or none, clears the reason on the form; a reason sent for a
-person of this place is kept and does no harm. A stored reason counts for the
-person it was given for only: a change request with a new `reports_to` and no
-`reports_to_reason` is checked for the place. The reason is a field of
-`da_service_section_02` (the widget's data path is
+person of this place, or with no `reports_to`, is not stored. A stored reason
+counts for the person it was given for only: a change request with a new
+`reports_to` and no `reports_to_reason` is checked for the place. The reason is
+a field of `da_service_section_02` (the widget's data path is
 `{"value": "<register>.reports_to", "reason": "<register>.reports_to_reason"}`),
-so a change request on that section may carry it. A file import and a DA
-Services push cannot carry it (their template and fields do not name it) and are
-checked for the place as before.
+so a registry staff user's change request on that section may carry it. DA
+Services must not send it, also not on a self-service change request
+(`rbac-registry-roles.md` §6). A file import and a DA Services push cannot carry
+it (their template and fields do not name it). While a push keeps the same
+`reports_to`, the reason already approved for that person still counts, so the
+place is not checked; a push with another `reports_to` empties it and is checked
+for the place.
 
 - `Reports to, reason for another place: too long. Enter 200 characters or fewer.`
 
@@ -450,8 +467,10 @@ look the DA-ID up (§4): `search_text` = the DA-ID, take the item whose
 report to, use the same search once per level, for example for a development
 agent's supervisors: `"filter_by": "{\"position\": {\"in\": [\"SUPERVISOR\"]}, \"woreda_code\": {\"eq\": \"ET010101\"}, \"record_status\": {\"eq\": \"ACTIVE\"}}"`
 (`<level>_code` is the code of the person's own location at that level: the
-part of its Master Data id after the first `-`). For `ADMIN` and
-`COMMUNICATION_OFFICER` leave the location out.
+part of its Master Data id after the first `-`). The level is the one the
+person reported to is matched at, not where they work: `woreda_code` for
+`SENIOR_DA` and `SUPERVISOR`, `zone_code` for `EXECUTIVE_OFFICER`. For `ADMIN`
+and `COMMUNICATION_OFFICER` leave the location out.
 
 ### 2.4 Submit for approval
 
@@ -706,6 +725,13 @@ processing of AWE's approval (AWE event log, staff API log). Close that change
 request with `/change-requests/reject_change_request` (permission
 changeRequest:approve), which frees the section and the value, then correct
 the value with a new change request.
+
+The same holds for "Reports to" on `da_service_section_02`: when the change
+request is applied, the person reported to is checked again (designation and
+place, §2.3c), for the same changes as on the save. If they no longer fit (for
+example they moved or changed designation meanwhile), the change is not applied
+and stays `PENDING`, with `Cannot apply this change. Reports to: …`. Reject it
+and send a new one.
 
 An education record or a dependent is a change request on its
 list section (§2.3b): `section_id` and `section_register_id` of the list,

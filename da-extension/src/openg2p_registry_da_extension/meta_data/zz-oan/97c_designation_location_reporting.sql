@@ -32,17 +32,19 @@
 --   Development agent < Senior DA < Supervisor
 --     < Executive officer = Communication officer < Admin
 --
--- working in the same place at their own level: a senior DA in the same
--- Kebele, a supervisor in the same Woreda, an executive officer in the same
--- Zone; the administrator and a communication officer anywhere. The levels are
--- not written here: they are copied from the geo widget's "oan-location-depth"
--- on every run, for the form; the server reads that key itself.
+-- working in the same place: a senior DA in the same Woreda (a senior DA works
+-- in one Kebele but is reported to from the whole Woreda, "match" below), a
+-- supervisor in the same Woreda, an executive officer in the same Zone; the
+-- administrator and a communication officer anywhere. The levels are not
+-- written here: they are copied from the geo widget's "oan-location-depth" on
+-- every run, for the form; the server reads that key itself.
 --
 -- The old section's rows are deleted, here and on every run, because the base
--- files (register-metadata/) insert them again. A change request still pending
--- on that section cannot be approved after this and holds back later ones of
--- the record: decide it before reseeding, or reset the database. The version
--- history keeps the old section's entries.
+-- files (register-metadata/) insert them again. Before that, the rows that
+-- name the old section move to da_service_section_02: change requests (pending
+-- ones can still be approved, and do not hold back later ones of the record),
+-- their documents and verifications, the version history and the section's
+-- documents. The new section has all the fields the old one had.
 --
 -- Idempotent: the section is laid out again from its parts each time.
 WITH service AS (
@@ -116,6 +118,29 @@ WHERE s."section_id" = 'da_service_section_02'
   AND parts.reports_to_panel IS NOT NULL
   AND parts.geo IS NOT NULL;
 
+-- Rows that name the old Work location section move to the new one, once its
+-- widget is in da_service_section_02. Both sections are on da_details_tab, so
+-- tab_id stays. A table that does not exist yet (a new database) is skipped.
+DO $$
+DECLARE
+  t text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "public"."g2p_register_sections"
+                 WHERE "section_id" = 'da_service_section_02'
+                   AND jsonb_path_exists("section_ui_schema"::jsonb, '$.** ? (@."widget-id" == "da_geo_hierarchy")')) THEN
+    RETURN;
+  END IF;
+  FOREACH t IN ARRAY ARRAY[
+    'g2p_register_change_requests', 'g2p_change_request_documents', 'g2p_register_verifications',
+    'g2p_register_history_das', 'g2p_register_document_history', 'g2p_register_section_documents'
+  ] LOOP
+    IF to_regclass('"public".' || quote_ident(t)) IS NOT NULL THEN
+      EXECUTE format('UPDATE "public".%I SET "section_id" = %L WHERE "section_id" = %L',
+                     t, 'da_service_section_02', 'da_location_section_03');
+    END IF;
+  END LOOP;
+END $$;
+
 -- The old Work location section, once its widget is in da_service_section_02.
 DELETE FROM "public"."g2p_register_ui_tab_sections"
 WHERE "tab_section_id" = 'da_tab_section_location'
@@ -141,6 +166,12 @@ DECLARE
 BEGIN
   IF EXISTS (SELECT 1 FROM "public"."g2p_register_sections" WHERE "section_id" = 'da_location_section_03') THEN
     RAISE EXCEPTION 'The DA Work location is still a section of its own';
+  END IF;
+  -- Nested: the inner query is planned only once the table is known to exist.
+  IF to_regclass('"public"."g2p_register_change_requests"') IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM "public"."g2p_register_change_requests" WHERE "section_id" = 'da_location_section_03') THEN
+      RAISE EXCEPTION 'A DA change request is still on the old Work location section';
+    END IF;
   END IF;
   SELECT "section_ui_schema"::jsonb INTO ui FROM "public"."g2p_register_sections" WHERE "section_id" = 'da_service_section_02';
   IF jsonb_array_length(COALESCE(ui -> 'panels', '[]'::jsonb)) <> 1

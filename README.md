@@ -50,9 +50,11 @@ Designation, location and reporting is one section of the DA form
 the designation, then the Work location down to the level the designation needs
 (`location_depth.py`), then "Reports to". A person reports to someone of a
 higher designation (Development agent < Senior DA < Supervisor < Executive
-officer = Communication officer < Admin) in the same Kebele, Woreda or Zone at
-that person's own level; the administrator and a communication officer may be
-in any place. The form lists only those people, and the server refuses any
+officer = Communication officer < Admin) in the same place at that person's
+own level: a senior DA or a supervisor in the same Woreda (a senior DA works
+in one Kebele and is reported to from the whole Woreda), an executive officer
+in the same Zone; the administrator and a communication officer may be in any
+place. The form lists only those people, and the server refuses any
 other on a save, a change request, a file import, a DA Services push and on
 submit (`reporting_line.py`, key `oan-reports-to-rank`). A link stored before
 the rule is not refused until the person reported to, the designation or the
@@ -63,8 +65,12 @@ places" lists the people of a higher designation in every place. A person
 chosen from another place needs a reason (at most 200 characters, for example
 "Woreda supervisor on leave"), stored in `reports_to_reason` and shown on the
 record page as "Other place: <reason>". With a reason the server checks the
-designation only. Only the form can give one: a file import and a DA Services
-push are checked for the place as before.
+designation only. Only the form or a registry staff user's change
+request on `da_service_section_02` can give one; DA Services must not send it. A
+file import and a DA Services push cannot give one: they are checked for the
+place, except that a reason already approved still counts while a push keeps the
+same `reports_to`. A reason is stored only when the person
+reported to is in another place.
 
 ## Bulk import (CSV / Excel)
 

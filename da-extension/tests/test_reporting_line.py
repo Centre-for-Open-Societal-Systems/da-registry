@@ -5,13 +5,15 @@ A person reports to someone of a higher designation:
   Development agent < Senior DA < Supervisor
     < Executive officer = Communication officer < Admin
 
-who works in the same place at their own level: a senior DA in the same
-Kebele, a supervisor in the same Woreda, an executive officer in the same
-Zone; the administrator and a communication officer anywhere. A save is
-checked only when it brings a new or changed person, designation or place.
+who works in the same place at their own level: a senior DA or a supervisor
+in the same Woreda (a senior DA works in one Kebele and is reported to from
+its whole Woreda), an executive officer in the same Zone; the administrator
+and a communication officer anywhere. A save is checked only when it brings a
+new or changed person, designation or place.
 """
 
 import asyncio
+import copy
 import inspect
 from pathlib import Path
 import pathlib
@@ -37,8 +39,11 @@ DEPTH = {
 }
 RANKS = [["DEVELOPMENT_AGENT"], ["SENIOR_DA"], ["SUPERVISOR"], ["EXECUTIVE_OFFICER", "COMMUNICATION_OFFICER"],
          ["ADMIN"]]
-RANK = {"field": "reg.position", "ranks": RANKS,
+# As 97c seeds it: a senior DA is reported to from the whole Woreda ("match").
+RANK = {"field": "reg.position", "ranks": RANKS, "match": {"SENIOR_DA": "woreda"},
         "location": {"hierarchy": "reg.geo_code_hierarchy_json", "levels": DEPTH["levels"], "default": "kebele"}}
+# The rule without "match": each person is reported to at the level they work at.
+BARE = {k: v for k, v in RANK.items() if k != "match"}
 
 # The section as 97c lays it out: designation, Work location, Reports to.
 MERGED = {"section-id": "da_service", "panels": [{"panel-orientation": "vertical", "panels": [
@@ -77,9 +82,9 @@ def person(position, place=None, did="DA-2000000001"):
             "position": position, "geo_code_hierarchy_json": place}
 
 
-def problem(position, candidate, place=HERE):
+def problem(position, candidate, place=HERE, rule=RANK):
     record = {"position": position, "reports_to": candidate["functional_record_id"], "geo_code_hierarchy_json": place}
-    return rl.problem(record, candidate, RANK, DEPTH)
+    return rl.problem(record, candidate, rule, DEPTH)
 
 
 class RankTests(unittest.TestCase):
@@ -114,9 +119,16 @@ class RankTests(unittest.TestCase):
 
 
 class PlaceTests(unittest.TestCase):
-    def test_a_senior_da_of_the_same_kebele(self):
+    def test_a_senior_da_of_the_same_woreda(self):
         self.assertIsNone(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", HERE)))
-        self.assertEqual(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", OTHER_KEBELE)),
+        # A senior DA of another Kebele of the same Woreda.
+        self.assertIsNone(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", OTHER_KEBELE)))
+        self.assertEqual(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", OTHER_WOREDA)),
+                         "Reports to: DA-2000000001 works in another Woreda. Choose a person of this Woreda.")
+
+    def test_without_match_a_senior_da_of_the_same_kebele(self):
+        self.assertIsNone(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", HERE), rule=BARE))
+        self.assertEqual(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", OTHER_KEBELE), rule=BARE),
                          "Reports to: DA-2000000001 works in another Kebele. Choose a person of this Kebele.")
 
     def test_a_supervisor_of_the_same_woreda(self):
@@ -135,11 +147,13 @@ class PlaceTests(unittest.TestCase):
             self.assertIsNone(problem("DEVELOPMENT_AGENT", person(position, None)))
 
     def test_a_person_whose_location_does_not_reach_the_level(self):
-        self.assertIn("works in another Kebele", problem("DEVELOPMENT_AGENT", person("SENIOR_DA", TO_WOREDA)))
+        self.assertIn("works in another Woreda",
+                      problem("DEVELOPMENT_AGENT", person("SENIOR_DA", chain(woreda=None, kebele=None))))
 
     def test_compared_by_id_not_by_name(self):
         renamed = chain()
-        renamed["hierarchy"][-1]["level_value_display_name"] = "Another name"
+        for entry in renamed["hierarchy"]:
+            entry["level_value_display_name"] = "Another name"
         self.assertIsNone(problem("DEVELOPMENT_AGENT", person("SENIOR_DA", renamed)))
 
 
@@ -161,9 +175,10 @@ class SaveTests(unittest.TestCase):
     def test_a_new_record_is_checked(self):
         record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE}
         with self.assertRaises(Exception) as raised:
-            validate(record, {}, person("SENIOR_DA", OTHER_KEBELE))
-        self.assertIn("works in another Kebele", message(raised))
+            validate(record, {}, person("SENIOR_DA", OTHER_WOREDA))
+        self.assertIn("works in another Woreda", message(raised))
         validate(dict(record), {}, person("SENIOR_DA", HERE))
+        validate(dict(record), {}, person("SENIOR_DA", OTHER_KEBELE))
 
     def test_a_new_person_reported_to_is_checked(self):
         record = {"reports_to": "DA-2000000002"}
@@ -174,8 +189,8 @@ class SaveTests(unittest.TestCase):
     def test_a_link_that_broke_the_rule_before_is_not_locked(self):
         # A change request sends the section whole, with what it already had.
         record = {**self.STORED_DA, "joined_date": "2015-01-10"}
-        validate(record, self.STORED_DA, person("SENIOR_DA", OTHER_KEBELE))
-        validate({"email": "a@example.org", "joined_date": "2015-01-10"}, self.STORED_DA, person("SENIOR_DA", OTHER_KEBELE))
+        validate(record, self.STORED_DA, person("SENIOR_DA", OTHER_WOREDA))
+        validate({"email": "a@example.org", "joined_date": "2015-01-10"}, self.STORED_DA, person("SENIOR_DA", OTHER_WOREDA))
 
     def test_a_supervisor_whose_kebele_is_left_out_on_save_is_not_refused(self):
         # A supervisor saved before the Woreda rule holds a Kebele; the form
@@ -191,10 +206,24 @@ class SaveTests(unittest.TestCase):
         record = {"geo_lowest_level_value_id": "kebele-ET01010102", "geo_code_hierarchy_json": OTHER_KEBELE}
         validate(record, stored, person("SUPERVISOR", TO_WOREDA))
 
-    def test_a_move_away_from_the_senior_da_is_refused(self):
+    def test_a_move_to_another_kebele_of_the_same_woreda_under_a_senior_da(self):
+        # A change request carries only the new Work location.
         record = {"geo_lowest_level_value_id": "kebele-ET01010102", "geo_code_hierarchy_json": OTHER_KEBELE}
+        validate(record, dict(self.STORED_DA), person("SENIOR_DA", HERE))
+
+    def test_a_move_away_from_the_senior_da_is_refused(self):
+        record = {"geo_lowest_level_value_id": "kebele-ET01010201", "geo_code_hierarchy_json": OTHER_WOREDA}
         with self.assertRaises(Exception) as raised:
             validate(record, dict(self.STORED_DA), person("SENIOR_DA", HERE))
+        self.assertIn("works in another Woreda", message(raised))
+
+    def test_without_match_a_move_away_from_the_senior_da_is_refused_at_the_kebele(self):
+        schema = copy.deepcopy(MERGED)
+        schema["panels"][0]["panels"][2]["widgets"][0][rl.KEY] = BARE
+        bare = [(SECTIONS[0][0], schema, False)]
+        record = {"geo_lowest_level_value_id": "kebele-ET01010102", "geo_code_hierarchy_json": OTHER_KEBELE}
+        with self.assertRaises(Exception) as raised:
+            validate(record, dict(self.STORED_DA), person("SENIOR_DA", HERE), sections=bare)
         self.assertIn("works in another Kebele", message(raised))
 
     def test_a_new_designation_is_checked(self):
@@ -245,10 +274,11 @@ class SubmitTests(unittest.TestCase):
     def test_a_submission_that_breaks_the_rule_is_refused(self):
         parent = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE}
         with self.assertRaises(Exception) as raised:
-            self.submit(parent, person("SENIOR_DA", OTHER_KEBELE))
-        self.assertTrue(message(raised).startswith("Cannot submit for approval. Reports to: DA-2000000001 works"))
+            self.submit(parent, person("SENIOR_DA", OTHER_WOREDA))
+        self.assertTrue(message(raised).startswith("Cannot submit for approval. Reports to: DA-2000000001 works in another Woreda"))
         lookup = self.submit(parent, person("SENIOR_DA", HERE))
         lookup.assert_awaited_once_with("DA-2000000001", "session")
+        self.submit(parent, person("SENIOR_DA", OTHER_KEBELE))  # same Woreda
 
     def test_a_form_without_the_rule_reads_nothing(self):
         staff = {"panels": [{"widgets": [{"widget": "oan-reports-to", "widget-data-path": "staff.reports_to"}]}]}
@@ -294,6 +324,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(re.findall(r"'(SUPERVISOR|SENIOR_DA|EXECUTIVE_OFFICER)', '(kebele|woreda|zone|none)'", self.SQL),
                          [("SENIOR_DA", "woreda")])
         self.assertIn("'match', jsonb_build_object('SENIOR_DA', 'woreda')", self.SQL)
+        self.assertEqual(RANK["match"], {"SENIOR_DA": "woreda"})  # the tests use the seeded rule
 
     def test_a_senior_da_is_reported_to_from_the_whole_woreda(self):
         rule = {**RANK, "match": {"SENIOR_DA": "woreda"}}
@@ -342,7 +373,7 @@ class OtherPlaceTests(unittest.TestCase):
 
     def test_a_blank_reason_is_none(self):
         for blank in ("", "   ", None):
-            self.assertIn("works in another Kebele", reasoned("DEVELOPMENT_AGENT", person("SENIOR_DA", OTHER_ZONE), reason=blank))
+            self.assertIn("works in another Woreda", reasoned("DEVELOPMENT_AGENT", person("SENIOR_DA", OTHER_ZONE), reason=blank))
 
     def test_the_form_is_told_a_reason_may_be_given(self):
         found = reasoned("DEVELOPMENT_AGENT", person("SUPERVISOR", OTHER_WOREDA), reason="", may_give_reason=True)
@@ -405,22 +436,6 @@ class OtherPlaceSaveTests(unittest.TestCase):
         validate(same, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
         self.assertNotIn(rl.REASON, same)  # the same person resent keeps the reason
 
-    def test_a_change_request_naming_a_new_person_without_a_reason_empties_it_when_applied(self):
-        from sqlalchemy.orm import attributes
-
-        rows = [{"edit_action": "UPDATE", "internal_record_id": "rec-1", "reports_to": "DA-2000000009"},
-                {"edit_action": "UPDATE", "internal_record_id": "rec-1", "reports_to": "DA-2000000001"},
-                {"edit_action": "UPDATE", "internal_record_id": "rec-1", "reports_to": "DA-2000000009", rl.REASON: "kept"}]
-        payload = mock.Mock(change_payload=rows)
-        result = mock.Mock(); result.scalar_one_or_none.return_value = "DA-2000000001"
-        session = mock.Mock(get=mock.AsyncMock(return_value=payload), execute=mock.AsyncMock(return_value=result))
-        with mock.patch.object(attributes, "flag_modified") as modified:
-            asyncio.run(DA._drop_reason_of_old_person(mock.Mock(change_request_id="cr-1", internal_record_id="rec-1"), session))
-        self.assertIsNone(rows[0][rl.REASON])
-        self.assertNotIn(rl.REASON, rows[1])
-        self.assertEqual(rows[2][rl.REASON], "kept")
-        modified.assert_called_once()
-
     def test_a_new_record_of_another_place_with_a_reason(self):
         record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE,
                   rl.REASON: REASON}
@@ -466,15 +481,193 @@ class OtherPlaceSaveTests(unittest.TestCase):
             validate({rl.REASON: None}, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
         self.assertIn("works in another Woreda", message(raised))
 
-    def test_a_reason_for_a_person_of_this_place_is_harmless(self):
+    def test_a_reason_for_a_person_of_this_place_is_not_kept_so_a_later_move_is_checked(self):
         record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE,
                   rl.REASON: REASON}
         validate(record, {}, person("SUPERVISOR", TO_WOREDA))
+        self.assertIsNone(record[rl.REASON])
+        # A later move with no reason is checked for the place.
+        move = {"geo_lowest_level_value_id": "kebele-ET01010201", "geo_code_hierarchy_json": OTHER_WOREDA}
+        with self.assertRaises(Exception) as raised:
+            validate(move, record, person("SUPERVISOR", TO_WOREDA))
+        self.assertIn("works in another Woreda", message(raised))
+
+    def test_a_stored_reason_goes_when_a_move_brings_the_person_into_this_place(self):
+        # The DA moves to the Woreda of the person reported to: the reason is not
+        # needed any more (the form clears it too), so a later move away is checked.
+        for origin in ({}, {"upstream_reference": "FR-DA-0001"}):
+            record = {"geo_lowest_level_value_id": "kebele-ET01010201", "geo_code_hierarchy_json": OTHER_WOREDA, **origin}
+            validate(record, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
+            self.assertIn(rl.REASON, record)
+            self.assertIsNone(record[rl.REASON])
+        stored = {**self.STORED, "geo_code_hierarchy_json": OTHER_WOREDA, rl.REASON: None}
+        with self.assertRaises(Exception) as raised:
+            validate({"geo_lowest_level_value_id": "kebele-ET01010101", "geo_code_hierarchy_json": HERE}, stored,
+                     person("SUPERVISOR", OTHER_WOREDA))
+        self.assertIn("works in another Woreda", message(raised))
+
+    def test_a_reason_for_a_person_of_another_place_is_kept_trimmed(self):
+        record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE,
+                  rl.REASON: "  " + REASON + " "}
+        validate(record, {}, person("SUPERVISOR", OTHER_WOREDA))
         self.assertEqual(record[rl.REASON], REASON)
+
+    def test_a_push_keeps_the_stored_reason_while_the_person_stays(self):
+        # An exception given on the form and approved; DA Services then pushes a
+        # promotion with the same person reported to.
+        for origin in ({"upstream_reference": "FR-DA-0001"}, {"source": "CSV_IMPORT"}):
+            record = {"position": "SENIOR_DA", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE, **origin}
+            validate(record, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
+            self.assertNotIn(rl.REASON, record)  # the stored one is not overwritten
+            # A reason the push sends itself is not taken.
+            sent = {**record, rl.REASON: "From DA Services"}
+            validate(sent, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
+            self.assertNotIn(rl.REASON, sent)
+
+    def test_a_push_naming_a_new_person_of_another_woreda_is_refused(self):
+        record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000009", "geo_code_hierarchy_json": HERE,
+                  "upstream_reference": "FR-DA-0001", rl.REASON: "From DA Services"}
+        with self.assertRaises(Exception) as raised:
+            validate(record, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA, "DA-2000000009"))
+        self.assertEqual(message(raised),
+                         "Reports to: DA-2000000009 works in another Woreda. Choose a person of this Woreda.")
 
     def test_the_reason_is_read_with_the_stored_values(self):
         stored, _lookup = validate({rl.REASON: REASON}, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
         self.assertIn(rl.REASON, stored.await_args.args[1])
+
+
+STORED_DA = {"reports_to": "DA-2000000001", rl.REASON: None, "position": "DEVELOPMENT_AGENT",
+             "geo_code_hierarchy_json": HERE}
+
+
+def approve(rows, stored, candidate, sections=SECTIONS):
+    """pre_approve of a change request with these payload rows, for a record
+    the register holds as `stored`, the person reported to being `candidate`."""
+    from sqlalchemy.orm import attributes
+
+    from openg2p_registry_da_extension import contact_uniqueness
+    from openg2p_registry_da_extension.register_domain.services import g2p_register_domain_service_da as service
+
+    payload = mock.Mock(change_payload=rows)
+    result = mock.Mock()
+    result.mappings.return_value.first.return_value = stored
+    session = mock.Mock(get=mock.AsyncMock(return_value=payload), execute=mock.AsyncMock(return_value=result))
+    lookup = mock.AsyncMock(return_value=candidate)
+    sections_of = mock.AsyncMock(return_value=sections)
+    change_request = mock.Mock(change_request_id="CR-9", internal_record_id="rec-1")
+    with mock.patch.object(service, "load_sections", sections_of), mock.patch.object(rl, "candidate", lookup), \
+            mock.patch.object(attributes, "flag_modified") as modified, \
+            mock.patch.object(contact_uniqueness, "taken_by_change_request", mock.AsyncMock(return_value=None)), \
+            mock.patch.object(DA.__mro__[1], "pre_approve", new=mock.AsyncMock()):
+        asyncio.run(DA.__new__(DA).pre_approve(change_request, session))
+    return SimpleNamespace(modified=modified, lookup=lookup, session=session, sections=sections_of)
+
+
+def row(**fields):
+    return {"edit_action": "UPDATE", "internal_record_id": "rec-1", **fields}
+
+
+class ApprovalTests(unittest.TestCase):
+    """Asked again when a change request is approved: the person reported to
+    may have been moved or given another designation while it waited."""
+
+    def test_a_boss_moved_while_the_request_waited_is_refused(self):
+        with self.assertRaises(Exception) as raised:
+            approve([row(reports_to="DA-2000000009")], dict(STORED_DA), person("SUPERVISOR", OTHER_WOREDA, "DA-2000000009"))
+        self.assertTrue(message(raised).startswith(
+            "Cannot apply this change. Reports to: DA-2000000009 works in another Woreda."), message(raised))
+
+    def test_a_boss_demoted_while_the_request_waited_is_refused(self):
+        with self.assertRaises(Exception) as raised:
+            approve([row(reports_to="DA-2000000009")], dict(STORED_DA), person("DEVELOPMENT_AGENT", HERE, "DA-2000000009"))
+        self.assertEqual(message(raised), "Cannot apply this change. Reports to: DA-2000000009 does not hold a "
+                                          "designation above this person's. Choose a person of a higher designation.")
+
+    def test_a_move_away_from_the_boss_is_refused(self):
+        with self.assertRaises(Exception) as raised:
+            approve([row(geo_lowest_level_value_id="kebele-ET01010201", geo_code_hierarchy_json=OTHER_WOREDA)],
+                    dict(STORED_DA), person("SENIOR_DA", HERE))
+        self.assertIn("works in another Woreda", message(raised))
+
+    def test_a_fitting_change_is_applied_on_the_approvals_session(self):
+        found = approve([row(reports_to="DA-2000000009")], dict(STORED_DA), person("SENIOR_DA", OTHER_KEBELE, "DA-2000000009"))
+        self.assertIs(found.lookup.await_args.args[1], found.session)
+        # A move within the senior DA's Woreda.
+        approve([row(geo_lowest_level_value_id="kebele-ET01010102", geo_code_hierarchy_json=OTHER_KEBELE)],
+                dict(STORED_DA), person("SENIOR_DA", HERE))
+
+    def test_an_unchanged_link_that_broke_the_rule_before_is_still_applied(self):
+        # The section sent whole, with the person it already had, and another joining date.
+        approve([row(**STORED_DA, joined_date="2015-01-10")], dict(STORED_DA), person("SENIOR_DA", OTHER_WOREDA))
+
+    def test_rows_without_the_fields_read_nothing(self):
+        found = approve([row(email="a@example.org"), {"edit_action": "DELETE", "reports_to": "DA-1"}], dict(STORED_DA),
+                        person("SENIOR_DA", OTHER_WOREDA))
+        found.sections.assert_not_awaited()
+        found.session.execute.assert_not_awaited()
+        found.lookup.assert_not_awaited()
+
+    def test_it_follows_the_contact_check(self):
+        source = inspect.getsource(DA.pre_approve)
+        self.assertLess(source.index("taken_by_change_request"), source.index("_check_reporting_line_when_applied"))
+
+
+class ApprovalReasonTests(unittest.TestCase):
+    """A change request is stored as it was sent, not as it was checked: its
+    reason is set as it should be stored when it is applied."""
+
+    STORED = {**STORED_DA, rl.REASON: REASON}
+
+    def test_a_new_person_without_a_reason_empties_the_old_one(self):
+        rows = [row(reports_to="DA-2000000009")]
+        found = approve(rows, dict(self.STORED), person("SUPERVISOR", TO_WOREDA, "DA-2000000009"))
+        self.assertIsNone(rows[0][rl.REASON])
+        found.modified.assert_called_once()
+        # The same person resent keeps it; a new person with a reason of its own takes that.
+        rows = [row(reports_to="DA-2000000001"), row(reports_to="DA-2000000009", **{rl.REASON: "kept"})]
+        approve(rows, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA, "DA-2000000009"))
+        self.assertNotIn(rl.REASON, rows[0])
+        self.assertEqual(rows[1][rl.REASON], "kept")
+
+    def test_trimmed_for_a_person_of_another_place(self):
+        rows = [row(**{rl.REASON: "  " + REASON + "  "})]
+        approve(rows, dict(STORED_DA), person("SUPERVISOR", OTHER_WOREDA))
+        self.assertEqual(rows[0][rl.REASON], REASON)
+
+    def test_none_for_a_person_who_fits_the_place_so_a_later_move_is_checked(self):
+        rows = [row(reports_to="DA-2000000009", **{rl.REASON: REASON})]
+        found = approve(rows, dict(STORED_DA), person("SUPERVISOR", TO_WOREDA, "DA-2000000009"))
+        self.assertIsNone(rows[0][rl.REASON])
+        found.modified.assert_called_once()
+        # The record as applied; a later move with no reason is checked for the place.
+        applied = {**STORED_DA, **{k: v for k, v in rows[0].items() if k in STORED_DA}}
+        with self.assertRaises(Exception) as raised:
+            approve([row(geo_lowest_level_value_id="kebele-ET01010201", geo_code_hierarchy_json=OTHER_WOREDA)],
+                    applied, person("SUPERVISOR", TO_WOREDA, "DA-2000000009"))
+        self.assertIn("works in another Woreda", message(raised))
+
+    def test_none_without_a_person_reported_to(self):
+        for rows, stored in (([row(reports_to="", **{rl.REASON: REASON})], STORED_DA),
+                             ([row(**{rl.REASON: REASON})], {**STORED_DA, "reports_to": None})):
+            approve(rows, dict(stored), person("SUPERVISOR", OTHER_WOREDA))
+            self.assertIsNone(rows[0][rl.REASON])
+
+    def test_a_push_does_not_set_it_and_keeps_the_stored_one(self):
+        rows = [row(upstream_reference="FR-DA-0001", position="SENIOR_DA", reports_to="DA-2000000001",
+                    geo_code_hierarchy_json=HERE, **{rl.REASON: "From DA Services"})]
+        approve(rows, dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
+        self.assertNotIn(rl.REASON, rows[0])
+        # Naming a new person of another Woreda: refused, and no reason may be given.
+        with self.assertRaises(Exception) as raised:
+            approve([row(upstream_reference="FR-DA-0001", reports_to="DA-2000000009")], dict(self.STORED),
+                    person("SUPERVISOR", OTHER_WOREDA, "DA-2000000009"))
+        self.assertEqual(message(raised), "Cannot apply this change. Reports to: DA-2000000009 works in another "
+                                          "Woreda. Choose a person of this Woreda.")
+
+    def test_nothing_to_set_is_not_written(self):
+        found = approve([row(reports_to="DA-2000000001")], dict(self.STORED), person("SUPERVISOR", OTHER_WOREDA))
+        found.modified.assert_not_called()
 
 
 class OtherPlaceSubmitTests(unittest.TestCase):
