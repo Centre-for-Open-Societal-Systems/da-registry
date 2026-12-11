@@ -1,5 +1,10 @@
 -- The DA's location section is where the DA works, not where they live: the
 -- heading says so, on the form and on the record page.
+--
+-- The section is seeded by the base files and set up here; 97c_designation_
+-- location_reporting.sql then moves its geo widget, as this file leaves it,
+-- into da_service_section_02 (with the designation it depends on) and deletes
+-- the section.
 UPDATE "public"."g2p_register_sections"
 SET "section_ui_schema" = replace(section_ui_schema::text, '"section-title": "Location"', '"section-title": "Work location"')::jsonb
 WHERE "section_id" = 'da_location_section_03';

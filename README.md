@@ -45,6 +45,27 @@ Fields, code lists and validation rules: see the design document
 (`DA_Registry_Design_*.pdf`). The server-side rules are in
 `register_domain/services/validation_rules.py` and apply to every entry path.
 
+Designation, location and reporting is one section of the DA form
+(`da_service_section_02`, `meta_data/zz-oan/97c_designation_location_reporting.sql`):
+the designation, then the Work location down to the level the designation needs
+(`location_depth.py`), then "Reports to". A person reports to someone of a
+higher designation (Development agent < Senior DA < Supervisor < Executive
+officer = Communication officer < Admin) in the same Kebele, Woreda or Zone at
+that person's own level; the administrator and a communication officer may be
+in any place. The form lists only those people, and the server refuses any
+other on a save, a change request, a file import, a DA Services push and on
+submit (`reporting_line.py`, key `oan-reports-to-rank`). A link stored before
+the rule is not refused until the person reported to, the designation or the
+location changes.
+
+Someone in another place: in the "Reports to" popup, "Show people from other
+places" lists the people of a higher designation in every place. A person
+chosen from another place needs a reason (at most 200 characters, for example
+"Woreda supervisor on leave"), stored in `reports_to_reason` and shown on the
+record page as "Other place: <reason>". With a reason the server checks the
+designation only. Only the form can give one: a file import and a DA Services
+push are checked for the place as before.
+
 ## Bulk import (CSV / Excel)
 
 Staff portal > Development Agents > Create New Submission > Import from file >
@@ -74,8 +95,9 @@ endpoints that would do so answer `AWE_APPROVAL_REQUIRED`
 
 A Development Agent's own profile: a DA signs in to DA Services, not to the
 registry. DA Services calls the staff API with its service account (role Data
-Editor), finds the DA by DA-ID and lets them change only their own contact,
-service and location details; the change request takes the normal two-stage
+Editor), finds the DA by DA-ID and lets them change only their own contact
+details and, in the designation section, the joining date, specialisation and
+Work location; the change request takes the normal two-stage
 approval. See `docs/rbac-registry-roles.md` §5.
 
 One DA per Fayda ID (`register_domain/services/fayda_uniqueness.py`): every save

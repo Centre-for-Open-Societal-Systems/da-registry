@@ -246,7 +246,8 @@ def test_the_identity_record_carries_the_loaders_own_id(loader):
     assert loader.submit(Client(), fields, {"kebele_id": "x"}) == ("submitted", "sub-1")
     own = loader.seed_record_id(DA["fayda_fan"])
     records = [p["section_payload"][0]["internal_record_id"] for p in saved if "section_payload" in p]
-    assert records == [own] * 4
+    # identity, contact, and the designation section with its Work location (97c)
+    assert records == [own] * 3
     assert loader.seed_record_id(DA["fayda_fan"]) == own != loader.seed_record_id("9311502628318721")
 
 

@@ -8,9 +8,10 @@
     file row or a push carries one, which becomes the record's first row; more
     are added on the form or by change request. The row needs an id of its
     own, new for every record. A person whose position needs no education
-    record may come without one: then no row is sent. Position, specialisation,
-    joining date and "reports to" are fields of the record itself
-    (Position and reporting). -#}
+    record may come without one: then no row is sent. Designation,
+    specialisation, joining date, Work location and "reports to" are fields of
+    the record itself, in one section (Designation, location and reporting):
+    the location and the person reported to depend on the designation. -#}
 {%- set hex = [] -%}{%- for _ in range(32) -%}{%- set _ = hex.append('0123456789abcdef' | random) -%}{%- endfor -%}
 {%- set h = hex | join('') -%}
 {%- set row_id = h[0:8] ~ '-' ~ h[8:12] ~ '-4' ~ h[13:16] ~ '-a' ~ h[17:20] ~ '-' ~ h[20:32] -%}
@@ -46,11 +47,17 @@
       "specialisation": {{ f('specialisation') }},
       "joined_date": {{ f('joined_date') }},
       "reports_to": {{ f('reports_to') }},
+      "geo_lowest_level_value_id": {{ f('geo_lowest_level_value_id') }},
+      "geo_code_hierarchy_json": {{ f('geo_code_hierarchy_json') }},
+      "region_name": {{ f('region_name') }},
+      "zone_name": {{ f('zone_name') }},
+      "woreda_name": {{ f('woreda_name') }},
+      "kebele_name": {{ f('kebele_name') }},
       "upstream_reference": {{ f('upstream_reference') }},
       "source": {{ f('source') }}
     }
-  ],
-{%- if d.get('education_level') or d.get('passout_year') %}
+  ]
+{%- if d.get('education_level') or d.get('passout_year') %},
   "da_qualification": [
     {
       "internal_record_id": {{ row_id | tojson }},
@@ -58,17 +65,6 @@
       "passout_year": {{ f('passout_year') }},
       "source": {{ f('source') }}
     }
-  ],
-{%- endif %}
-  "da_location": [
-    {
-      "geo_lowest_level_value_id": {{ f('geo_lowest_level_value_id') }},
-      "geo_code_hierarchy_json": {{ f('geo_code_hierarchy_json') }},
-      "region_name": {{ f('region_name') }},
-      "zone_name": {{ f('zone_name') }},
-      "woreda_name": {{ f('woreda_name') }},
-      "kebele_name": {{ f('kebele_name') }},
-      "source": {{ f('source') }}
-    }
   ]
+{%- endif %}
 }

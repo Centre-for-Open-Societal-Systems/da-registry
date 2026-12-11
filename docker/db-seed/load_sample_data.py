@@ -23,8 +23,8 @@ a local checkout via OPENG2P_DATA_DIR):
                                                 Data seeded before the pack uses
 
 Per DA: save the identity section (creates the submission), then contact,
-service and location, then finalize. The DA-ID of the fixture is not sent;
-the registry mints one after approval. A DA whose Fayda ID is already held by
+and the designation section with its Work location, then finalize. The DA-ID
+of the fixture is not sent; the registry mints one after approval. A DA whose Fayda ID is already held by
 a registered DA is skipped. Before entering one, the loader looks its Fayda ID up
 in the registry database (PGHOST and the rest, which the seed job sets): a
 submission of it still waiting for approval is approved rather than entered
@@ -116,7 +116,6 @@ FORM_ID = "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f91"
 SECTIONS = {
     "identity": "da_identity_section_01",
     "service": "da_service_section_02",
-    "location": "da_location_section_03",
     "contact": "da_contact_section_04",
 }
 GEO_LEVELS = ("region", "zone", "woreda", "kebele")
@@ -314,7 +313,7 @@ def geo_index(client: Client) -> dict:
 
 
 def location(index: dict, id_map: dict, pcode: str):
-    """The location section's geo fields for a pack P-code, or None."""
+    """The Work location's geo fields for a pack P-code, or None."""
     for candidate in (pcode, id_map.get(pcode)):
         if candidate and candidate in index:
             chain, current = [], candidate
@@ -445,7 +444,8 @@ def submit(client: Client, fields: dict, geo: dict, draft: tuple[str, str] | Non
         if ALREADY_REGISTERED in err:
             return "skipped", err
         return ("pending" if ALREADY_SUBMITTED in err else "failed"), err
-    for section, record in (("contact", fields["contact"]), ("service", fields["service"]), ("location", geo)):
+    # The Work location is part of the designation section (97c_designation_location_reporting.sql).
+    for section, record in (("contact", fields["contact"]), ("service", {**fields["service"], **geo})):
         ok, err, _ = save(section, record, submission_id, record_id)
         if not ok:
             return "failed", f"{section}: {err}"

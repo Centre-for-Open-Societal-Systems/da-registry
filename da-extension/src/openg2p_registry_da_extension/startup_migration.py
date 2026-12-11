@@ -59,6 +59,7 @@ DA_COLUMNS = {
     "joined_date": "DATE",
     "passout_year": "INTEGER",
     "reports_to": "VARCHAR",
+    "reports_to_reason": "VARCHAR",
     "source": "VARCHAR",
     "upstream_reference": "VARCHAR",
     "upstream_approved_by": "VARCHAR",

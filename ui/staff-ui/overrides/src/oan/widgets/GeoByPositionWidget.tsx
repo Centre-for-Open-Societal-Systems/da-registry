@@ -3,6 +3,7 @@
 import { createElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { GeoHierarchyWidget, getValueByPath, useBaseWidget, useWidgetContext, type WidgetRootState } from '@openg2p/registry-widgets';
+import { entriesOf, levelOf } from './geoChain';
 
 type Config = Record<string, any>;
 type Level = { level_id: string; level_mnemonic: string; parent_level_id: string | null };
@@ -26,18 +27,9 @@ function rows(response: unknown): unknown[] {
     return [];
 }
 
-type Entry = Record<string, any>;
-
-function entriesOf(chain: unknown): Entry[] {
-    if (Array.isArray(chain)) return chain as Entry[];
-    const hierarchy = (chain as Config | null)?.hierarchy;
-    return Array.isArray(hierarchy) ? hierarchy : [];
-}
-
-const levelOf = (entry: Entry) => String(entry?.level_mnemonic ?? entry?.level ?? '').toLowerCase();
-
 /** The chain down to `level`, in the shape it was stored in; null when it does not go deeper. */
 function cutChain(chain: unknown, level: string): { value: string; hierarchy: unknown } | null {
+    if (typeof chain === 'string') return null;
     const entries = entriesOf(chain);
     const at = entries.findIndex((entry) => levelOf(entry) === level);
     if (at < 0 || at === entries.length - 1) return null;
@@ -61,7 +53,10 @@ function ordered(flat: Level[]): Level[] {
 }
 
 /**
- * The Work location, as far down as the person's position needs it.
+ * The Work location, as far down as the person's position needs it. On the
+ * DA form it sits in the designation section, between the designation and
+ * "Reports to" (97c_designation_location_reporting.sql), so the position it
+ * reads is in the same section.
  *
  * It is the platform's geo widget, registered under its own type
  * ("geo-hierarchy"), and takes over only where the widget carries

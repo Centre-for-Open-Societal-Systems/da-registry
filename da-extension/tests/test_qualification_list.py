@@ -330,7 +330,23 @@ class ImportTemplateTests(unittest.TestCase):
                            "upstream_reference": "REF-1", "source": "WEB_INTAKE"})
         self.assertEqual(out["da_service"], [{
             "position": "SUPERVISOR", "specialisation": None, "joined_date": "2015-01-10",
-            "reports_to": "DA-1000000001", "upstream_reference": "REF-1", "source": "WEB_INTAKE"}])
+            "reports_to": "DA-1000000001", "geo_lowest_level_value_id": None, "geo_code_hierarchy_json": None,
+            "region_name": None, "zone_name": None, "woreda_name": None, "kebele_name": None,
+            "upstream_reference": "REF-1", "source": "WEB_INTAKE"}])
+
+    def test_the_work_location_goes_with_the_designation(self):
+        # One section (97c_designation_location_reporting.sql): a change of
+        # designation brings the location it needs.
+        chain = {"lowest_level_value_id": "woreda-ET010101", "hierarchy": [
+            {"level_mnemonic": "woreda", "level_value_id": "woreda-ET010101"}]}
+        out = self.render({"position": "SUPERVISOR", "geo_lowest_level_value_id": "woreda-ET010101",
+                           "geo_code_hierarchy_json": chain, "woreda_name": "Tahtay Adiyabo",
+                           "education_level": "DEGREE", "source": "CSV_IMPORT"})
+        (service,) = out["da_service"]
+        self.assertEqual((service["geo_lowest_level_value_id"], service["geo_code_hierarchy_json"],
+                          service["woreda_name"]), ("woreda-ET010101", chain, "Tahtay Adiyabo"))
+        self.assertNotIn("da_location", out)
+        self.assertEqual(list(out), ["da_identity", "da_contact", "da_service", "da_qualification"])
 
     def test_a_person_without_an_education_sends_no_education_record(self):
         self.assertNotIn("da_qualification", self.render({"position": "ADMIN", "source": "CSV_IMPORT"}))

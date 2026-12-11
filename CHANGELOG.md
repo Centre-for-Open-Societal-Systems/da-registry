@@ -51,9 +51,29 @@ the git log and the pull requests.
 - A lint over every Python file with the rules in `ruff.toml`, and a coverage report of the extension tests, with no
   minimum yet. `ci/README.md`: where each check runs (#87).
 - `docs/deployment.md`, including the reporting views, `docs/release.md` and this changelog.
+- "Reports to" on the DA form lists only the active people of a higher designation (Development agent < Senior DA <
+  Supervisor < Executive officer = Communication officer < Admin) who work in the same Kebele, Woreda or Zone at their
+  own level; the administrator and a communication officer in any place. A person chosen before who no longer fits is
+  cleared when the designation or the location changes. The server refuses any other person on a save, a change
+  request, a file import, a DA Services push (`INVALID_FIELD`) and on submit (`reporting_line.py`, key
+  `oan-reports-to-rank` in `97c_designation_location_reporting.sql`). A link stored before is not refused until the
+  person reported to, the designation or the location changes.
+- "Reports to" someone in another place, from the form only: the popup's "Show people from other places" lists the
+  people of a higher designation in every place, and a person chosen from another place needs a reason (up to 200
+  characters), stored in the new DA column `reports_to_reason` (register, history and intake tables; added to an
+  existing database when the staff API starts) and shown on the record page as "Other place: <reason>". With a reason
+  the server checks the designation only, on a save, a change request on `da_service_section_02` and on submit. A file
+  import and a DA Services push cannot carry a reason and are checked as before. Needs `97c_designation_location_reporting.sql`
+  run again (the `reports_to` widget's data path becomes `{value, reason}`) and a new staff UI image.
 
 ### Changed
 
+- The DA form has one section "Designation, location and reporting" (`da_service_section_02`, after the contact
+  details, before Education): the designation, the Work location and "Reports to", one under the other. The Work
+  location section (`da_location_section_03`) is removed, so a change of designation and the location it needs go in
+  one change request. A change request still pending on the old section cannot be approved after the reseed: decide it
+  first. The import template sends the location in `da_service`, and DA Services sends a Kebele transfer on
+  `da_service_section_02` (`docs/da-services-staff-api.md` §2.1, §2.3c).
 - The DA form, record page, list and import sheet say **Designation** where they said Position. The field
   (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
   loads.

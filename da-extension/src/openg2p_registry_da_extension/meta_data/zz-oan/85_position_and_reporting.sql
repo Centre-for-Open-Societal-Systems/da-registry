@@ -41,6 +41,8 @@
 -- three labels on the right all begin "Reports to" ("Reports to (ID)", "(name)",
 -- "(position)"), so a second "Name" and "Position" are not read as the
 -- record's own. A label does not say "DA" (30_readable_text_checks.sql).
+-- 97c_designation_location_reporting.sql lays the two parts out again, one
+-- under the other, with the Work location between them.
 --
 -- The section comes before Education on the form: whether an education record
 -- is needed depends on the position.

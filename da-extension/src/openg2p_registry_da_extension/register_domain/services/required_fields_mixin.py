@@ -25,6 +25,7 @@ import logging
 from openg2p_registry_da_extension.register_domain.services.domain_validation_utils import validation_error
 from openg2p_registry_da_extension.register_domain.services.required_fields import (
     DA_REGISTER_ID,
+    came_from_another_system,
     condition_fields,
     describe,
     fields_in_schema,
@@ -37,7 +38,7 @@ from openg2p_registry_da_extension.register_domain.services.required_fields impo
 )
 
 from openg2p_registry_da_extension import contact_uniqueness
-from openg2p_registry_da_extension.register_domain.services import location_depth
+from openg2p_registry_da_extension.register_domain.services import location_depth, reporting_line
 from openg2p_registry_da_extension.register_domain.services.validation_rules import is_interactive
 
 _logger = logging.getLogger("da-intake-guard")
@@ -221,6 +222,29 @@ class RequiredFieldsMixin:
         if message:
             validation_error("Cannot submit for approval. " + message)
 
+    @staticmethod
+    async def _check_reporting_line_at_submit(sections, parent: dict, session=None) -> None:
+        """The person reported to holds a higher designation and works in the
+        same place at their own level (reporting_line.py), asked again when
+        the form is sent for approval: that person's record may have changed
+        since the section was saved. With a reason for another place (it is
+        saved from the form only) the place is not asked. A form without the
+        rule (Staff) reads nothing."""
+        named = [(section_name_of(s), getattr(s, "section_ui_schema", None), bool(getattr(s, "is_list", False))) for s in sections]
+        rule = reporting_line.find_rule(named)
+        if not rule:
+            return
+        reports_to = str(parent.get("reports_to") or "").strip()
+        if not reports_to or not str(parent.get(reporting_line.position_field(rule)) or "").strip():
+            return
+        person = await reporting_line.candidate(reports_to, session)
+        if person is None:
+            return  # the save refused it; the register lost it since: approval decides
+        message = reporting_line.problem(parent, person, rule, location_depth.find_rule(named),
+                                       may_give_reason=not came_from_another_system(parent))
+        if message:
+            validation_error("Cannot submit for approval. " + message)
+
     async def finalize_submission_with_session(
         self, submission_id, session, finalized_by=None, bearer_token=None, requester_sub=None,
     ):
@@ -260,6 +284,7 @@ class RequiredFieldsMixin:
                 _add(found, name, problems(schema, {**parent, **record}, absent_is_missing=True))
         if found:
             validation_error("Cannot submit for approval. " + _sentence(found))
+        await self._check_reporting_line_at_submit(sections, parent, session)
         await self._check_contacts_at_submit(parent, session)
         return await super().finalize_submission_with_session(
             submission_id, session, finalized_by, bearer_token=bearer_token, requester_sub=requester_sub,
