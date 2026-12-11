@@ -14,7 +14,7 @@ condition holds. A condition is {"field", "operator", "value"} (operators
 equals, notEquals, in, notIn, empty, notEmpty, contains) or a group
 {"and": [...]}, {"or": [...]}, {"not": {...}}.
 
-Two keys of OAN's own:
+Keys of OAN's own:
 
 - "oan-optional-on-import": true on a required widget: the field is required
   of someone filling in the form, and may be left out of a file import or a
@@ -26,6 +26,13 @@ Two keys of OAN's own:
   location goes for each position, and which positions have none
   (location_depth.py). It is read here as the widget's hide and require
   actions.
+- "oan-reports-to-rank" on the "Reports to" widget: who a person may report to,
+  by designation and place (reporting_line.py). Not a required-field rule; the
+  DA domain service and the submit check read it.
+- "oan-optional-keys" on a widget with an object data path: the keys of the
+  path a required widget may leave empty. "Reports to" writes the person
+  ("value") and the reason they are in another place ("reason"), which is
+  asked for only then (reporting_line.py). The staff UI checks "value" only.
 
 Limits: on a web save or finalize a condition is evaluated against the record
 of its own section, so a condition naming a field of another section sees no
@@ -60,6 +67,19 @@ def _fields_of(path: Any) -> list[str]:
     return [field] if field else []
 
 
+OPTIONAL_KEYS = "oan-optional-keys"
+
+
+def _required_fields_of(widget: dict) -> list[str]:
+    """The fields a required widget must fill: every field of its data path
+    but those of the keys it names in "oan-optional-keys"."""
+    path = widget.get("widget-data-path")
+    optional = widget.get(OPTIONAL_KEYS)
+    if isinstance(path, dict) and isinstance(optional, list):
+        path = {key: value for key, value in path.items() if key not in {str(o) for o in optional}}
+    return _fields_of(path)
+
+
 def _walk(node: Any):
     if isinstance(node, dict):
         if "widget-data-path" in node:
@@ -88,7 +108,7 @@ def required_fields_in_schema(section_ui_schema: Any) -> dict[str, str]:
         if widget.get("widget-readonly") or not widget.get("widget-required"):
             continue
         label = str(widget.get("widget-label") or "").strip()
-        for field in _fields_of(widget.get("widget-data-path")):
+        for field in _required_fields_of(widget):
             out.setdefault(field, label or field.replace("_", " ").capitalize())
     return out
 
@@ -266,7 +286,7 @@ def hidden_fields(schema: Any, record: dict) -> list[str]:
     longer a development agent's)."""
     shown: set[str] = set()
     hidden: list[str] = []
-    for fields, _label, _static, options, columns, _import_optional in _widgets(schema):
+    for fields, _required, _label, _static, options, columns, _import_optional in _widgets(schema):
         if columns:
             continue
         # A record that does not carry the field a condition reads (a change of
@@ -284,14 +304,15 @@ def _title(key: str) -> str:
 
 
 def _widgets(schema: Any):
-    """(fields, label, static_required, options, columns, optional on import)
-    per input widget."""
+    """(fields, fields it must fill when required, label, static_required,
+    options, columns, optional on import) per input widget."""
     for widget in _walk(schema):
         if widget.get("widget-readonly"):
             continue
         columns = [c for c in widget.get("widget-data-columns") or [] if isinstance(c, dict) and c.get("column-key")]
         yield (
             _fields_of(widget.get("widget-data-path")),
+            _required_fields_of(widget),
             str(widget.get("widget-label") or "").strip(),
             widget.get("widget-required"),
             widget_options(widget),
@@ -302,7 +323,7 @@ def _widgets(schema: Any):
 
 def has_requirements(schema: Any) -> bool:
     """Whether any widget of the schema is, or can become, required."""
-    for _fields, _label, static, options, columns, _import_optional in _widgets(schema):
+    for _fields, _required, _label, static, options, columns, _import_optional in _widgets(schema):
         if static or _actions(options, "require"):
             return True
         if any(c.get("widget-required") or _actions(c.get("widget-data-options"), "require") for c in columns):
@@ -318,7 +339,7 @@ def problems(schema: Any, record: dict, *, absent_is_missing: bool) -> list[str]
     fill: list[str] = []
     extra: list[str] = []
     imported = came_from_another_system(record)
-    for fields, label, static, options, columns, import_optional in _widgets(schema):
+    for fields, must_fill, label, static, options, columns, import_optional in _widgets(schema):
         if not fields or not is_visible(options, record):
             continue
         required = is_required(static, options, record) and not (import_optional and imported)
@@ -344,7 +365,7 @@ def problems(schema: Any, record: dict, *, absent_is_missing: bool) -> list[str]
             continue
         if not required:
             continue
-        if any((f in record and is_blank(record.get(f))) or (f not in record and absent_is_missing) for f in fields):
+        if any((f in record and is_blank(record.get(f))) or (f not in record and absent_is_missing) for f in must_fill):
             if name not in fill:
                 fill.append(name)
     return (["fill in " + ", ".join(fill)] if fill else []) + extra

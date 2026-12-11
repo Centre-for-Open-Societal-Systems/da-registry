@@ -147,7 +147,7 @@ the registry **server to server with its service account**:
 |---|---|---|
 | Find the DA | `POST /register-data/search_in_a_register` with `search_text` = the DA-ID | keep only the item whose `functional_record_id` equals the DA-ID (`search_text` is partial) |
 | Show the profile | `POST /register-data/get_tab_records` (`da_details_tab`) | |
-| Request a change | `POST /change-requests/create_change_request` on that record | DA Services allows only the contact (`da_contact_section_04`), service (`da_service_section_02`) and location (`da_location_section_03`) sections, and in the service section only `joined_date` and `specialisation`: **not `position` or `reports_to`** (section 6); never identity (name, Fayda ID) |
+| Request a change | `POST /change-requests/create_change_request` on that record | DA Services allows only the contact (`da_contact_section_04`) and designation (`da_service_section_02`, which holds the Work location since 10 Dec 2026) sections, and in the designation section only `joined_date`, `specialisation` and the location (`geo_lowest_level_value_id`, `geo_code_hierarchy_json`): **not `position` or `reports_to`** (section 6); never identity (name, Fayda ID). A move that leaves the stored `reports_to` out of their Woreda (a senior DA or a supervisor) or Zone (an executive officer) is refused |
 | Show the status | `POST /change-requests/get_change_request` | `PENDING` in the create response, `APPROVED` a few seconds later (no registry approval, section 2); read `approval_status`, not `awe_request_status_summary` |
 
 - **Service account:** a confidential Keycloak client in realm `staff` with
@@ -226,8 +226,8 @@ knows a user's permissions, not their roles). The API decides by the role.
 **DA Services' service account** has Intake Officer, so the registry lets it
 change a position between Development Agent and Senior DA and change
 `reports_to`. When it acts for a development agent (self-service, section 5)
-the registry cannot tell: DA Services must not send `position` or `reports_to`
-there. With the user's own token instead of the service account, the registry
+the registry cannot tell: DA Services must not send `position`, `reports_to`
+or `reports_to_reason` there. With the user's own token instead of the service account, the registry
 refuses them itself.
 
 Not covered: the approval of a new record is the same for every position. An

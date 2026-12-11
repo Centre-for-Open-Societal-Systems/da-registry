@@ -5,6 +5,7 @@ import { FileNamesCell } from './FileNamesCell';
 import { GeoByPositionWidget } from './GeoByPositionWidget';
 import { FILE_LIST_CELL, RecordFilesTableWidget } from './RecordFilesTableWidget';
 import { ReportsToWidget } from './ReportsToWidget';
+import { SubHeadingWidget } from './SubHeadingWidget';
 import { SelectByRightWidget } from './SelectByRightWidget';
 import { PROFILE_PHOTO_VARIANT, ProfilePhotoWidget } from './ProfilePhotoWidget';
 
@@ -60,10 +61,15 @@ widgetRegistry.register({ widget: 'parent-lookup', component: ParentLookupOrFile
 // anyone). The API enforces the same rule. See SelectByRightWidget.
 widgetRegistry.register({ widget: 'oan-select-by-right', component: SelectByRightWidget as never });
 
-// "Reports to" in Position and reporting: the DA-ID of the person this one
-// reports to, chosen from a list of the people in the register, with their
-// name and position shown under it. See ReportsToWidget.
+// "Reports to" in Designation, location and reporting: the DA-ID of the person
+// this one reports to, chosen from a list of the people in the register, with
+// their name and designation shown under it. On the DA form the list holds the
+// people of a higher designation in the same place. See ReportsToWidget.
 widgetRegistry.register({ widget: 'oan-reports-to', component: ReportsToWidget as never });
+
+// A sub-heading inside a section (text only, no value): names the parts of a
+// section that holds several, as the DA's designation, Work location and reporting.
+widgetRegistry.register({ widget: 'oan-sub-heading', component: SubHeadingWidget as never });
 
 // The Work location, as far down as the position needs it (a supervisor: the
 // Woreda; an administrator: none). Upstream's geo widget, unchanged, wherever
@@ -102,5 +108,25 @@ if (typeof document !== 'undefined' && !document.getElementById(HOME_ADDRESS_STY
         `@media (min-width: 640px) { ${label} { width: ${labelWidth} !important; ` +
         `min-width: ${labelWidth} !important; max-width: ${labelWidth} !important; } } ` +
         `${field} input { width: 100% !important; }`;
+    document.head.appendChild(style);
+}
+
+// Designation, location and reporting (97c_designation_location_reporting.sql)
+// stacks its three parts, each as wide as the section, and a section gives
+// every label half of its row: the boxes started in the middle of the page.
+// The labels here are as wide as a label of the contact section's phone column,
+// as the home address's are above. The edit window names the section
+// "<id>-edit". Narrow screens stack label and box, as the platform does.
+const DA_SERVICE_STYLE_ID = 'oan-da-service';
+if (typeof document !== 'undefined' && !document.getElementById(DA_SERVICE_STYLE_ID)) {
+    const label = ['da_service', 'da_service-edit']
+        .map((id) => `[data-section-id="${id}"] .owt-field-label.owt-field-label.owt-field-label`)
+        .join(', ');
+    const labelWidth = 'calc((100% - 80px) / 4)';
+    const style = document.createElement('style');
+    style.id = DA_SERVICE_STYLE_ID;
+    style.textContent =
+        `@media (min-width: 640px) { ${label} { width: ${labelWidth} !important; ` +
+        `min-width: ${labelWidth} !important; max-width: ${labelWidth} !important; } }`;
     document.head.appendChild(style);
 }

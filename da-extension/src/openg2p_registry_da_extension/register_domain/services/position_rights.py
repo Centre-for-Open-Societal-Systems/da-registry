@@ -101,7 +101,9 @@ def field_rules(sections: list) -> dict[str, dict]:
             if not isinstance(rights, dict) and not isinstance(change, list):
                 continue
             path = widget.get("widget-data-path")
-            field = _field_of(path) if isinstance(path, str) else None
+            # An object path ("Reports to": the person and the reason they are
+            # in another place) is ruled by its "value", the field itself.
+            field = _field_of(path.get("value") if isinstance(path, dict) else path)
             if not field or field in rules:
                 continue
             rights = rights if isinstance(rights, dict) else {}

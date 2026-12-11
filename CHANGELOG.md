@@ -51,9 +51,39 @@ the git log and the pull requests.
 - A lint over every Python file with the rules in `ruff.toml`, and a coverage report of the extension tests, with no
   minimum yet. `ci/README.md`: where each check runs (#87).
 - `docs/deployment.md`, including the reporting views, `docs/release.md` and this changelog.
+- "Reports to" on the DA form lists only the active people of a higher designation (Development agent < Senior DA <
+  Supervisor < Executive officer = Communication officer < Admin) who work in the same place at their own level: a
+  senior DA or a supervisor in the same Woreda (a senior DA works in one Kebele and is reported to from the whole
+  Woreda), an executive officer in the same Zone; the administrator and a communication officer in any place. A person
+  chosen before who no longer fits is cleared when the designation or the location changes. The server refuses any other
+  person on a save, a change request, a file import, a DA Services push (`INVALID_FIELD`) and on submit
+  (`reporting_line.py`, key `oan-reports-to-rank` in `97c_designation_location_reporting.sql`), and again when a change
+  request is approved (`Cannot apply this change. Reports to: …`). A link stored before is not refused until the person
+  reported to, the designation or the location changes.
+- "Reports to" someone in another place, from the form or a registry staff user's change request (DA Services must not
+  send it): the popup's "Show people from
+  other places" lists the people of a higher designation in every place, and a person chosen from another place needs a
+  reason (up to 200 characters), stored in the new DA column `reports_to_reason` (register, history and intake tables;
+  added to an existing database when the staff API starts) and shown on the record page as "Other place: <reason>". With
+  a reason the server checks the designation only, on a save, a change request on `da_service_section_02` and on submit.
+  A file import and a DA Services push cannot carry a reason and are checked for the place, except that an approved
+  reason still counts while a push keeps the same `reports_to`. A reason is stored only when the person reported to is in another place. Needs
+  `97c_designation_location_reporting.sql` run again (the `reports_to` widget's data path becomes `{value, reason}`) and
+  a new staff UI image.
+- For DA Services (Frappe): in the form layout (`docs/da-services-staff-api.md` §2.1), a widget of type
+  `oan-sub-heading` is a text-only heading with no `widget-data-path` and no value (show its label, send nothing), and
+  the `reports_to` widget's `widget-data-path` is an object `{value, reason}`, whose `reason` is `reports_to_reason`.
 
 ### Changed
 
+- The DA form has one section "Designation, location and reporting" (`da_service_section_02`, after the contact
+  details, before Education): the designation, the Work location and "Reports to", one under the other. The Work
+  location section (`da_location_section_03`) is removed, so a change of designation and the location it needs go in
+  one change request. The reseed moves the old section's change requests (pending ones too), their documents and the
+  version history to `da_service_section_02`, so a pending one can still be decided there; it is checked against the reporting rule when approved, and one that
+  breaks it can only be rejected (check in `docs/release.md`).
+  The import template sends the location in `da_service`, and DA Services sends a Kebele transfer on
+  `da_service_section_02` (`docs/da-services-staff-api.md` §2.1, §2.3c).
 - The DA form, record page, list and import sheet say **Designation** where they said Position. The field
   (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
   loads.

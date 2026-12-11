@@ -174,7 +174,8 @@ def test_templates_read_columns():
     text = (templates / "import_file_to_openg2p_da.json.j2").read_text()
     by_section = {section: set(re.findall(r'^\s+"(\w+)":', body, re.M))
                   for section, body in re.findall(r'^  "(\w+)": \[\n(.*?)^  \]', text, re.S | re.M)}
-    assert {"da_identity", "da_contact", "da_service", "da_qualification", "da_location"} == set(by_section)
+    # The Work location is in the designation section (97c_designation_location_reporting.sql).
+    assert {"da_identity", "da_contact", "da_service", "da_qualification"} == set(by_section)
     for section, fields in sorted(by_section.items()):
         assert section in sections(), section
         problems += [("import_file_to_openg2p_da", section, f) for f in sorted(fields - columns(sections()[section]))]

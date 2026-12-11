@@ -357,6 +357,28 @@ class StoredSubmissionTests(unittest.TestCase):
         session.flush.assert_awaited()
 
 
+class OneSectionTests(unittest.TestCase):
+    """The designation and the Work location in one section (97c): a save of
+    the section carries both, so the rule needs nothing stored."""
+
+    MERGED = {"panels": [{"panel-orientation": "vertical", "panels": [
+        POSITION["panels"][0], LOCATION["panels"][0]["panels"][0]]}]}
+    SECTIONS = [("Designation, location and reporting", MERGED, False)]
+
+    def test_a_supervisor_saved_with_a_kebele_keeps_the_woreda(self):
+        record = {"source": "WEB_INTAKE", "position": "SUPERVISOR", **PLACE}
+        Service._clear_hidden_fields(record, self.SECTIONS, {})
+        Service._fit_location(record, self.SECTIONS, {})
+        self.assertEqual((record["geo_lowest_level_value_id"], record["geo_code_hierarchy_json"]),
+                         ("ET010101", TO_WOREDA))
+
+    def test_an_administrator_saved_with_a_location_keeps_none(self):
+        record = {"source": "WEB_INTAKE", "position": "ADMIN", **PLACE}
+        Service._clear_hidden_fields(record, self.SECTIONS, {})
+        Service._fit_location(record, self.SECTIONS, {})
+        self.assertEqual((record["geo_lowest_level_value_id"], record["geo_code_hierarchy_json"]), (None, None))
+
+
 class MetadataTests(unittest.TestCase):
     SQL = (SRC / "meta_data" / "zz-oan" / "95_work_location.sql").read_text()
 

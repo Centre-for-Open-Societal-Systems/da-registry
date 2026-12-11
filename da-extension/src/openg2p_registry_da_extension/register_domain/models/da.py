@@ -52,6 +52,9 @@ class G2PDA:
     # DA-ID of the person this one reports to (a supervisor, an officer, the
     # administrator). Everyone a person can report to has a record here.
     reports_to: Mapped[str] = mapped_column(String, nullable=True)
+    # Why the person reported to works in another place, when they do (given
+    # on the form only, at most 200 characters; reporting_line.py).
+    reports_to_reason: Mapped[str] = mapped_column(String, nullable=True)
 
     # A record that arrives without a source came in through the web intake
     # form; CSV import always sets CSV_IMPORT explicitly.
