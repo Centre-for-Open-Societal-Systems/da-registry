@@ -76,6 +76,8 @@ the git log and the pull requests.
 
 ### Changed
 
+- The Work location no longer shows a Country box (DA-607): Ethiopia, the one country, is chosen for the user and the
+  boxes start at the Region. The stored location still begins with the country. DA and Staff forms.
 - The DA form has one section "Designation, location and reporting" (`da_service_section_02`, after the contact
   details, before Education): the designation, the Work location and "Reports to", one under the other. The Work
   location section (`da_location_section_03`) is removed, so a change of designation and the location it needs go in
