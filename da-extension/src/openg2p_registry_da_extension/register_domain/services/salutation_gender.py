@@ -10,13 +10,16 @@ Female (Other, Unknown) takes Dr or no salutation.
 Codes are compared without regard to case, so a list that renames MALE to
 Male still matches. A save or change request may carry only one of the two;
 the other is read from the stored record. A record saved before the rule is
-not locked: it is checked only when its salutation or gender changes.
+not locked: it is checked only when its salutation or gender changes, and a
+gender code the pack renamed (MALE stored, Male sent; codelists.py) is no
+change.
 """
 
 from __future__ import annotations
 
 from typing import Any, Awaitable, Callable
 
+from .. import codelists
 from .domain_validation_utils import validation_error
 from .required_fields import _same, _walk
 
@@ -35,6 +38,11 @@ def find_rule(sections) -> dict[str, list[str]]:
             if isinstance(rule, dict):
                 return {str(code): [str(g) for g in (genders or [])] for code, genders in rule.items()}
     return {}
+
+
+def _now(field: str, value: Any) -> Any:
+    """A stored or sent gender as its code is now (MALE is Male), to tell whether it changed."""
+    return codelists.current("GENDER", value) if field == "gender" else value
 
 
 def _key(value: Any) -> str:
@@ -85,7 +93,7 @@ async def check(record: dict, sections, read_stored: Callable[[list[str]], Await
         return
     stored = await read_stored(list(FIELDS))
     view = {field: record[field] if field in record else stored.get(field) for field in FIELDS}
-    if stored and all(_same(view[field], stored.get(field)) for field in FIELDS):
+    if stored and all(_same(_now(field, view[field]), _now(field, stored.get(field))) for field in FIELDS):
         return
     message = problem(view["prefix"], view["gender"], rule)
     if message:

@@ -126,6 +126,7 @@ class StandsOnItsOwnTests(unittest.TestCase):
         allowed = {p.resolve() for p in STAFF_FILES} | {
             SQL_FILE.resolve(),
             (META / "zz-staff" / "20_staff_import.sql").resolve(),
+            (META / "zz-staff" / "30_gender_gen1_codes.sql").resolve(),
             (SRC / "awe_meta_data" / "50_staff_change_request.sql").resolve(),
             (SRC / "templates" / "import_file_to_openg2p_staff.json.j2").resolve(),
             (SRC / "ingestion_pipeline" / "enricher_services" / "__init__.py").resolve(),

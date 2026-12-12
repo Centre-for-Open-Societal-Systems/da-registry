@@ -134,7 +134,7 @@ Today the DA form has five sections, in this order:
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
-| `da_identity_section_01` | `prefix` (goes with `gender`: `MR` with `MALE`; `MRS`, `MS`, `MISS` with `FEMALE`; `DR` or none with any), **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), each up to 100 characters, **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status` (`MARRIED` while the DA has a `REL_SPOUSE` dependent), **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
+| `da_identity_section_01` | `prefix` (goes with `gender`: `MR` with `Male`; `MRS`, `MS`, `MISS` with `Female`; `DR` or none with any), **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), each up to 100 characters, **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status` (`MARRIED` while the DA has a `REL_SPOUSE` dependent), **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Designation, location and reporting, one under the other: **`position`**, `specialisation`, `joined_date`; then the Work location, **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`; then `reports_to` and `reports_to_reason` (§2.3c). How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele"). Until 10 Dec 2026 the Work location was a section of its own, `da_location_section_03`; the upgrade moves its change requests (pending ones too) and history to this section |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
@@ -149,7 +149,7 @@ As seeded today:
 | Field | Master Data list | Values today |
 |---|---|---|
 | `prefix` | `PREFIX` | `MR`, `MRS`, `MISS`, `MS`, `DR` |
-| `gender` | `GENDER` | `MALE`, `FEMALE`, `OTHER`, `UNKNOWN` |
+| `gender` | `GENDER` | `Male`, `Female`, `OTHER`, `UNKNOWN` (the Gen1 codes since openg2p-data PR #94; the old `MALE` and `FEMALE` are still accepted and stored as `Male` and `Female`) |
 | `marital_status` | `DA_MARITAL_STATUS` | `SINGLE`, `MARRIED`, `WIDOWED`, `DIVORCED`, `SEPARATED` (optional; there is no `UNKNOWN`: leave it empty) |
 | `education_level` | `DA_EDUCATION_LEVEL` | `CERTIFICATE`, `DIPLOMA`, `DEGREE`, `MASTERS` |
 | `specialisation` | `DA_SPECIALISATION` | `CROP_PRODUCTION`, `LIVESTOCK`, `NATURAL_RESOURCES`, `AGRONOMY`, `HORTICULTURE`, `OTHER` |
@@ -233,7 +233,7 @@ The first call creates the submission and the DA record:
   "section_payload": [{
     "edit_action": "ADD", "internal_record_id": "", "link_internal_record_id": "",
     "prefix": "DR", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
-    "foundational_id": "9311889065919921", "gender": "FEMALE", "marital_status": "MARRIED",
+    "foundational_id": "9311889065919921", "gender": "Female", "marital_status": "MARRIED",
     "birth_month_ec": 4, "birth_year_ec": 1987
   }]
 }
@@ -624,7 +624,7 @@ request_payload: {"subject_register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90",
  "functional_record_id": "DA-5187236562",
  "record_status": "ACTIVE", "record_name": "Selam Tesfaye Gebru",
  "foundational_id": "9311889065919921", "first_name": "Selam", "middle_name": "Tesfaye", "last_name": "Gebru",
- "prefix": "DR", "gender": "FEMALE", "marital_status": "MARRIED", "birth_month_ec": 4, "birth_year_ec": 1987,
+ "prefix": "DR", "gender": "Female", "marital_status": "MARRIED", "birth_month_ec": 4, "birth_year_ec": 1987,
  "mobile_number": "0913919921", "email": "selam.9921@example.org",
  "education_level": "DEGREE", "specialisation": "CROP_PRODUCTION", "position": "DEVELOPMENT_AGENT",
  "joined_date": "2018-09-11", "source": "WEB_INTAKE",

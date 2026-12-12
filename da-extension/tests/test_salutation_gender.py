@@ -22,7 +22,7 @@ from openg2p_registry_da_extension.register_domain.services.g2p_register_domain_
 
 META = pathlib.Path(sg.__file__).resolve().parents[2] / "meta_data"
 SQL = (META / "zz-oan" / "97d_salutation_and_gender.sql").read_text()
-RULE = {"MR": ["MALE"], "MRS": ["FEMALE"], "MS": ["FEMALE"], "MISS": ["FEMALE"], "DR": []}
+RULE = {"MR": ["Male"], "MRS": ["Female"], "MS": ["Female"], "MISS": ["Female"], "DR": []}
 SECTIONS = [("Personal details", {"panels": [{"widgets": [
     {"widget": "select", "widget-id": "prefix", "widget-data-path": "reg.prefix", sg.KEY: RULE},
     {"widget": "select", "widget-id": "gender", "widget-data-path": "reg.gender"},
@@ -141,14 +141,14 @@ class MetadataTests(unittest.TestCase):
         self.assertIn("result ->> 'widget-id' = 'prefix'", SQL)
         self.assertIn("'da_identity_section_01'", SQL)
         pairs = dict(re.findall(r"'([A-Z]+)', jsonb_build_array\(([^)]*)\)", SQL))
-        self.assertEqual({k: re.findall(r"'([A-Z]+)'", v) for k, v in pairs.items()}, RULE)
+        self.assertEqual({k: re.findall(r"'([A-Za-z]+)'", v) for k, v in pairs.items()}, RULE)
 
     def test_the_codes_are_the_master_data_codes(self):
         doc = (pathlib.Path(__file__).resolve().parents[2] / "docs" / "da-services-staff-api.md").read_text()
         prefixes = next(line for line in doc.splitlines() if line.startswith("| `prefix` |"))
         genders = next(line for line in doc.splitlines() if line.startswith("| `gender` |"))
         self.assertEqual(set(RULE), set(re.findall(r"`([A-Z]+)`", prefixes.split("|")[3])))
-        self.assertLessEqual({g for gs in RULE.values() for g in gs}, set(re.findall(r"`([A-Z]+)`", genders)))
+        self.assertLessEqual({g for gs in RULE.values() for g in gs}, set(re.findall(r"`([A-Za-z]+)`", genders.split("|")[3])))
 
     def test_it_runs_after_the_section_is_built_and_before_the_dates(self):
         names = sorted(p.name for p in (META / "zz-oan").glob("*.sql"))

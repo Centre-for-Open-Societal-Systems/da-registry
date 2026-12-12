@@ -89,6 +89,19 @@ the git log and the pull requests.
 - The DA form, record page, list and import sheet say **Designation** where they said Position. The field
   (`position`), the `DA_POSITION` list and its codes are unchanged, and a file with the old "Position" heading still
   loads.
+- Gender takes the Gen1 codes of the shared Master Data list (openg2p-data PR #94): `MALE` is `Male` and `FEMALE` is
+  `Female` (`OTHER` and `UNKNOWN` are unchanged; no other list the DA and Staff forms use changed codes). The reseed
+  moves the stored gender of the DA and Staff registers, their history, their intake forms and their change requests
+  waiting for approval (`zz-oan/97e_gender_gen1_codes.sql`, `zz-staff/30_gender_gen1_codes.sql`; a re-run changes
+  nothing). An old code still coming in (a record saved again, a change request, a file row, a DA Services push) is
+  accepted and stored as the list has it (`register_domain/codelists.py`), also through the platform's coded-value
+  check when it is on; a change request is applied with the code the list has. So an old DA whose gender was `MALE` can save
+  their personal details again against a Master Data that has `Male`. The salutation rule (DA-593) lists `Male` and
+  `Female`. DA Services should send `Male` and `Female` (`docs/da-services-api-contract.md`).
+- db-seed pins openg2p-data `6fd66b5` (its PR #94; was `15e18cb`), so the sample DAs carry the new gender codes. It
+  stops before PR #97, which replaces the geography with Gen1's own codes; the DA's location codes, location rules and
+  sample postings are not moved to it yet. The sample loader sends each coded field as the Master Data list spells it
+  (the pack's people now hold `married`, the DA form's `DA_MARITAL_STATUS` has `MARRIED`).
 - db-seed pins openg2p-data `15e18cb` (the merge of its PR #92; was `34b2394`), the first develop commit with every
   list the forms name (`STAFF_DEPARTMENT`, `STAFF_POSITION`, `DA_MARITAL_STATUS`, `DA_RELATIONSHIP`). The pin feeds
   the sample DAs and the theme, which are unchanged; Master Data gets its lists from the Commons seed.
@@ -144,6 +157,8 @@ the git log and the pull requests.
 - The import template writes `source` into each education record, and the Qualification register has no `source`
   column, so it is never stored.
 - The local stack (`docker-compose.yml`, `docker/local-dev/data-loaders`) pins openg2p-data `dc7e7bf`, not the
-  `15e18cb` db-seed uses, so local dropdowns differ from the deployed ones.
+  `6fd66b5` db-seed uses, so local dropdowns differ from the deployed ones. Local Master Data still has `MALE` and
+  `FEMALE`: a save stores those, but the reseed moves stored rows to `Male` and `Female`, which the local gender
+  dropdown does not list until the local pin moves too.
 - The sanity check's denied scope `qualifications` is never a key of the DCI response, so it cannot detect a leak.
 - `scripts/bump-rp-version.sh` is out of date ([release](docs/release.md#changing-the-platform-version)).

@@ -6,7 +6,7 @@ from openg2p_registry_core.services import G2PRegisterDomainService
 from sqlalchemy import text
 
 from .change_target import change_target
-from .choice_check import validate_choices
+from .choice_check import move_renamed_codes_when_applied, validate_choices
 from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
 from ... import contact_uniqueness
@@ -601,6 +601,8 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         (reporting_line.py): the person reported to may have been moved or
         given another designation meanwhile."""
         await super().pre_approve(change_request, session)
+        # A renamed Master Data code (GENDER MALE -> Male) is applied as the list has it (choice_check.py).
+        await move_renamed_codes_when_applied(change_request, session, lambda: load_sections(DA_REGISTER_ID))
         message = await contact_uniqueness.taken_by_change_request(change_request, session)
         if message:
             validation_error("Cannot apply this change. " + message)

@@ -23,10 +23,10 @@ BEGIN
       INTO result FROM jsonb_each(node);
     IF result ->> 'widget-id' = 'prefix' THEN
       result := jsonb_set(result, '{oan-gender-for-salutation}', jsonb_build_object(
-        'MR', jsonb_build_array('MALE'),
-        'MRS', jsonb_build_array('FEMALE'),
-        'MS', jsonb_build_array('FEMALE'),
-        'MISS', jsonb_build_array('FEMALE'),
+        'MR', jsonb_build_array('Male'),
+        'MRS', jsonb_build_array('Female'),
+        'MS', jsonb_build_array('Female'),
+        'MISS', jsonb_build_array('Female'),
         'DR', jsonb_build_array()));
     END IF;
   ELSE
