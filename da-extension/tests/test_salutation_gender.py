@@ -144,7 +144,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual({k: re.findall(r"'([A-Z]+)'", v) for k, v in pairs.items()}, RULE)
 
     def test_the_codes_are_the_master_data_codes(self):
-        doc = (META.parents[3] / "docs" / "da-services-staff-api.md").read_text()
+        doc = (pathlib.Path(__file__).resolve().parents[2] / "docs" / "da-services-staff-api.md").read_text()
         prefixes = next(line for line in doc.splitlines() if line.startswith("| `prefix` |"))
         genders = next(line for line in doc.splitlines() if line.startswith("| `gender` |"))
         self.assertEqual(set(RULE), set(re.findall(r"`([A-Z]+)`", prefixes.split("|")[3])))
