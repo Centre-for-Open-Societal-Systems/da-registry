@@ -11,7 +11,7 @@ from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_be
 from .ethiopian_calendar import gregorian_to_ethiopic
 from ... import contact_uniqueness
 from .fayda_uniqueness import duplicate_message, find_fayda_owner
-from . import location_depth, position_rights, reporting_line
+from . import location_depth, position_rights, reporting_line, salutation_gender
 from .required_fields import (
     DA_REGISTER_ID,
     _same,
@@ -78,6 +78,8 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             self._validate_reports_to_reason(record)
             await self._validate_reporting_line(record, sections)
             await validate_choices(record, sections)
+            await self._validate_salutation_and_gender(record, sections)
+            await self._validate_marital_status_with_spouse(record, sections)
             await self._check_fayda_unique(record)
             await self._check_contacts_unique(record)
             await self._sync_flattened_geo_names(record)
@@ -102,7 +104,7 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
                 continue
             label = NAME_FIELD_LABELS.get(field, field)
             if len(text) > NAME_MAX_LENGTH:
-                validation_error(f"{label}: too long. Enter {NAME_MAX_LENGTH} characters or fewer.")
+                validation_error(f"{label}: use {NAME_MAX_LENGTH} characters or fewer (this one has {len(text)}).")
             if not matches(NAME_PATTERN, text):
                 validation_error(
                     f"{label}: use letters (Latin or Ethiopic), "
@@ -246,6 +248,38 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             missing.remove("birth_date")
         stored = await G2PRegisterDomainServiceDA._stored_values(record, missing) if missing else {}
         message = joined_before_birth({**stored, **record})
+        if message:
+            validation_error(message)
+
+    @staticmethod
+    async def _validate_salutation_and_gender(record: dict, sections: list) -> None:
+        """The salutation goes with the gender (salutation_gender.py). A save or
+        change request may carry one of them; the other is read from the
+        stored record."""
+        await salutation_gender.check(
+            record, sections, lambda fields: G2PRegisterDomainServiceDA._stored_values(record, fields))
+
+    @staticmethod
+    async def _validate_marital_status_with_spouse(record: dict, sections: list) -> None:
+        """A DA with a Spouse among the family members / dependents stays
+        Married (DA-602; oan-marital-status-for in 90_dependents.sql). Checked
+        here for a change request, against the DA's saved rows; a form save
+        and submit are checked by the intake guard (required_fields_mixin.py),
+        which knows the submission. A status that does not change is not
+        refused, so a DA saved before the rule is not locked."""
+        target = change_target.get()
+        if not target or "marital_status" not in record:
+            return
+        from . import g2p_register_domain_service_dependent as dependents
+
+        rule = dependents.marital_rule(sections)
+        if not rule:
+            return
+        stored = await G2PRegisterDomainServiceDA._stored_values(record, ["marital_status"])
+        if stored and _same(record.get("marital_status"), stored.get("marital_status")):
+            return
+        rows = await dependents._stored_relationships(target)
+        message = dependents.marital_status_problem(record.get("marital_status"), list(rows.values()), rule)
         if message:
             validation_error(message)
 

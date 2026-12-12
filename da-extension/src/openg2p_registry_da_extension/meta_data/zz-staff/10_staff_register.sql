@@ -12,7 +12,9 @@
 -- Department and Designation (the field "position") are Master Data code
 -- lists (STAFF_DEPARTMENT, STAFF_POSITION), made from the Ministry's units and designations; Marital
 -- status is the registry's DA_MARITAL_STATUS list, the same five values for
--- both registers. Gender and Salutation are the common lists.
+-- both registers. Gender and Salutation are the common lists; they must match
+-- (DA-593: oan-gender-for-salutation on the salutation widget, read by
+-- salutation_gender.py).
 -- Not here yet: Education and Family members (they need child registers).
 --
 -- Ids: register ...4a10, intake form ...4a11, intake form tab ...4a12; section
@@ -744,6 +746,13 @@ $staff${
        "widget-readonly": false,
        "widget-required": false,
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.prefix",
+       "oan-gender-for-salutation": {
+        "MR": ["MALE"],
+        "MRS": ["FEMALE"],
+        "MS": ["FEMALE"],
+        "MISS": ["FEMALE"],
+        "DR": []
+       },
        "widget-data-source": {
         "type": "api",
         "method": "POST",
@@ -766,7 +775,8 @@ $staff${
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.first_name",
        "widget-data-validation": {
         "pattern": "^[A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s'-]*$",
-        "patternMessage": "Use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only."
+        "patternMessage": "Use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only.",
+        "maxLength": 100
        }
       },
       {
@@ -778,7 +788,8 @@ $staff${
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.middle_name",
        "widget-data-validation": {
         "pattern": "^[A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s'-]*$",
-        "patternMessage": "Use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only."
+        "patternMessage": "Use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only.",
+        "maxLength": 100
        }
       },
       {
@@ -790,7 +801,8 @@ $staff${
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.last_name",
        "widget-data-validation": {
         "pattern": "^[A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s'-]*$",
-        "patternMessage": "Use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only."
+        "patternMessage": "Use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only.",
+        "maxLength": 100
        }
       }
      ],

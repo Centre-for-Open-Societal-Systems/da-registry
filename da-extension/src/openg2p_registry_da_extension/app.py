@@ -31,6 +31,7 @@ from .register_domain.services import (
     G2PRegisterDomainServiceDependent,
     G2PRegisterDomainServiceQualification,
     G2PRegisterDomainServiceStaff,
+    install_da_awe_proxy_service,
     install_da_change_request_service,
     install_da_import_approval_workflow,
     install_da_intake_guard,
@@ -66,6 +67,10 @@ class Initializer(BaseInitializer):
         # approval incomplete; required = widget-required in the register
         # metadata. See services/da_intake_guard.py.
         install_da_intake_guard()
+
+        # A rejection carries a remark: the staff API refuses a reject decision
+        # without a comment. See services/reject_needs_comment.py.
+        install_da_awe_proxy_service()
 
         G2PRegisterDomainFactory()
         G2PRegisterDomainServiceDA()

@@ -134,11 +134,11 @@ Today the DA form has five sections, in this order:
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
-| `da_identity_section_01` | `prefix`, **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status`, **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
+| `da_identity_section_01` | `prefix` (goes with `gender`: `MR` with `MALE`; `MRS`, `MS`, `MISS` with `FEMALE`; `DR` or none with any), **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), each up to 100 characters, **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status` (`MARRIED` while the DA has a `REL_SPOUSE` dependent), **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Designation, location and reporting, one under the other: **`position`**, `specialisation`, `joined_date`; then the Work location, **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`; then `reports_to` and `reports_to_reason` (§2.3c). How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele"). Until 10 Dec 2026 the Work location was a section of its own, `da_location_section_03`; the upgrade moves its change requests (pending ones too) and history to this section |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
-| `da_dependent_section_06` | Family members / dependents: a list, may be empty, with at most one Father and one Mother (§2.3b) |
+| `da_dependent_section_06` | Family members / dependents: a list, may be empty, with at most one Father and one Mother, and a Spouse only for a married DA (§2.3b) |
 
 Drop-down codes (send the code, not the label):
 
@@ -321,7 +321,7 @@ register id as `section_register_id` and the person's `internal_record_id` as
 | `section_id` | `section_register_id` | Fields (required in **bold**) |
 |---|---|---|
 | `da_qualification_section_05` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fa0` | **`education_level`**, **`passout_year`** (Ethiopian calendar year, 1950 to this year), `certificates` (up to 3 files, 2 MB each, each with a name: `title`) |
-| `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name), **`relationship`** (`DA_RELATIONSHIP`; at most one `REL_FATHER` and one `REL_MOTHER` per DA), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
+| `da_dependent_section_06` | `6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0` | **`member_name`** (one box, full name, up to 100 characters), **`relationship`** (`DA_RELATIONSHIP`; at most one `REL_FATHER` and one `REL_MOTHER` per DA; `REL_SPOUSE` only when the DA's `marital_status` is `MARRIED`), `date_of_birth` (`YYYY-MM-DD`, not in the future) |
 
 ```json
 {
@@ -371,6 +371,18 @@ approved it. A DA has at most one Father (`REL_FATHER`) and one Mother
 can have only one Father. Edit the Father already in the list instead of adding
 another.` To replace a parent, send an `UPDATE` of the saved record, or a
 `DELETE` of it and an `ADD` in the same change request.
+
+A Spouse (`REL_SPOUSE`) is accepted only when the DA's `marital_status` is
+`MARRIED`; otherwise the save, the submit or the change request answers
+`Family members / dependents: a Spouse can be added only when the marital
+status is Married (it is Single). Set the marital status in the personal
+details first, or choose another relationship.` The other way round, a
+`marital_status` other than `MARRIED` (or none) while the DA has a Spouse
+answers `Marital status: the family members / dependents list has a Spouse, so
+the marital status must be Married. Remove the Spouse from the list first.` So
+set Married before adding a Spouse, and remove the Spouse before changing the
+status. A DA saved with a Spouse and another status before this rule is not
+blocked from other changes.
 
 **Photo**: upload the image first (`POST /documents/upload_documents`, bucket
 `documents`; PNG, JPG or WEBP up to 5 MB) and send the returned `document_id`
@@ -581,8 +593,9 @@ request_payload: {
 }
 ```
 
-`action` is `approve` or `reject` (a reason in `comment` is expected for a
-rejection). `current_stage` is the task's `stage_order`. There is no "send
+`action` is `approve` or `reject`. A rejection needs a reason in `comment`:
+without one it answers `Message: write why you reject this request. A
+rejection needs a remark.` `current_stage` is the task's `stage_order`. There is no "send
 back for changes" action; a rejected DA is entered again as a new submission.
 
 `approve_intake_form_submission` (without AWE) is refused because the form
@@ -738,7 +751,9 @@ list section (§2.3b): `section_id` and `section_register_id` of the list,
 `internal_record_id` of the DA, and in `change_payload` the record with
 `edit_action` `ADD` (with `link_internal_record_id` = the DA),
 `UPDATE` or `DELETE` (with the record's own `internal_record_id`). A change
-request that would give the DA a second Father or Mother is refused (§2.3b).
+request that would give the DA a second Father or Mother, or a Spouse while
+the DA is not Married, is refused (§2.3b). A change request of `marital_status`
+away from `MARRIED` while the DA has a Spouse is refused too.
 
 Response (trimmed):
 
