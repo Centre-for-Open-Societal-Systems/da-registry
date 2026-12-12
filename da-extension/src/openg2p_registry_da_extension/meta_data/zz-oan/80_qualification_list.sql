@@ -7,7 +7,10 @@
 -- education level, passout year and its certificates (up to three files of
 -- 2 MB each: PDF, JPG, PNG or WebP; the form and the API read these limits
 -- from the column below; OAN's table cell widget "oan-file-list-cell",
--- ui/staff-ui/overrides/src/oan/widgets/FileListCellWidget.tsx).
+-- ui/staff-ui/overrides/src/oan/widgets/FileListCellWidget.tsx). Each file
+-- carries a name ("title", up to nameMaxLength characters), required for a
+-- new file; the table shows the names (RecordFilesTableWidget.tsx), and
+-- "Attached" below is only the fallback of a staff UI without that widget.
 --
 -- Position, specialisation and joining date are not part of an education
 -- record: a person holds one position. They are fields of the DA record, in
@@ -16,7 +19,8 @@
 -- Who needs an education record is said on the table: it is required while
 -- the record's position is a development agent's. Other positions (supervisor,
 -- officer, administrator) may have none. The form's submit check and the
--- import read the same two "require" actions (required_fields.py).
+-- import read the same two "require" actions (required_fields.py); the form
+-- shows "Education *" above the table while one holds (RecordFilesTableWidget.tsx).
 --
 -- Idempotent.
 INSERT INTO "public"."g2p_register_definitions" ("register_id","register_mnemonic","register_subject","register_description","master_register_id","register_rank","functional_id_generation_required","register_purpose","program_id","program_mnemonic","register_icon","has_image","dedup_is_enabled","dedup_threshold_score","completion_score_required","outgest_applicable","requires_registrant_authentication","registrant_authentication_validity_days","registrant_re_auth_warning_days_before") VALUES
@@ -59,7 +63,7 @@ jsonb_build_object(
         -- The table's popup hands a column to its widget without widget-data-options,
         -- so the file rules have a key of their own, which reaches the widget. The
         -- API reads the same key (g2p_register_domain_service_qualification.py).
-        'oan-file-rules', jsonb_build_object('accept','.pdf,.jpg,.jpeg,.png,.webp','maxSize',2097152,'maxFiles',3),
+        'oan-file-rules', jsonb_build_object('accept','.pdf,.jpg,.jpeg,.png,.webp','maxSize',2097152,'maxFiles',3,'nameMaxLength',100),
         'widget-data-options', jsonb_build_object('rowLabelColumns', jsonb_build_array('education_level','passout_year')),
         'widget-data-format', jsonb_build_object('pattern', 'Attached'))
     )))))))),

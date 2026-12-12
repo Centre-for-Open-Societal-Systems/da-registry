@@ -46,12 +46,12 @@ form save) nothing is "as it is": every record is checked as new.
 
 from __future__ import annotations
 
-import contextvars
 import os
 from typing import Any
 
 from sqlalchemy import text
 
+from .change_target import change_deleted, change_target
 from .domain_validation_utils import validation_error
 from .required_fields import _field_of, _walk, came_from_another_system, is_blank
 
@@ -59,20 +59,33 @@ VALUE_RIGHTS = "oan-value-rights"
 CHANGE_ROLES = "oan-change-roles"
 
 # The id of the record the change request being created is for; None outside one.
-_change_target: contextvars.ContextVar = contextvars.ContextVar("da_change_target", default=None)
+_change_target = change_target
 
 
 class ChangeTargetMixin:
     """Placed ahead of the platform's change request service: remembers which
-    record a change request is for while it is created, for check() below."""
+    record a change request is for while it is created, for check() below, and
+    the ids of the table rows it deletes (change_deleted)."""
 
     async def create_change_request(self, change_request_request_payload, *args, **kwargs):
         target = str(getattr(change_request_request_payload, "internal_record_id", None) or "")
+        items = getattr(change_request_request_payload, "change_payload", None) or []
+        deleted = frozenset(
+            str(_item_value(item, "internal_record_id") or "")
+            for item in items
+            if _item_value(item, "edit_action") == "DELETE"
+        ) - {""}
         token = _change_target.set(target)
+        deleted_token = change_deleted.set(deleted)
         try:
             return await super().create_change_request(change_request_request_payload, *args, **kwargs)
         finally:
+            change_deleted.reset(deleted_token)
             _change_target.reset(token)
+
+
+def _item_value(item: Any, key: str) -> Any:
+    return item.get(key) if isinstance(item, dict) else getattr(item, key, None)
 
 
 def field_rules(sections: list) -> dict[str, dict]:
@@ -88,7 +101,9 @@ def field_rules(sections: list) -> dict[str, dict]:
             if not isinstance(rights, dict) and not isinstance(change, list):
                 continue
             path = widget.get("widget-data-path")
-            field = _field_of(path) if isinstance(path, str) else None
+            # An object path ("Reports to": the person and the reason they are
+            # in another place) is ruled by its "value", the field itself.
+            field = _field_of(path.get("value") if isinstance(path, dict) else path)
             if not field or field in rules:
                 continue
             rights = rights if isinstance(rights, dict) else {}
@@ -162,8 +177,8 @@ def request_problem(
         if rule["open"] is not None and not is_blank(value) and str(value) not in rule["open"] \
                 and not (roles & rule["roles"]):
             return (
-                f"{rule['label']}: only an administrator can give this position ({value}). "
-                "Choose another position, or ask an administrator to register this person."
+                f"{rule['label']}: only an administrator can give this designation ({value}). "
+                "Choose another designation, or ask an administrator to register this person."
             )
     return None
 

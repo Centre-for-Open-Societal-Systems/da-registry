@@ -3,6 +3,7 @@
 import { createElement, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { GeoHierarchyWidget, getValueByPath, useBaseWidget, useWidgetContext, type WidgetRootState } from '@openg2p/registry-widgets';
+import { entriesOf, levelOf } from './geoChain';
 
 type Config = Record<string, any>;
 type Level = { level_id: string; level_mnemonic: string; parent_level_id: string | null };
@@ -11,7 +12,7 @@ type Rule = { field: string; levels?: Record<string, string>; default?: string }
 const NONE = 'none';
 
 const LABELS: Record<string, string> = {
-    work_location_not_needed: 'No work location is needed for this position.',
+    work_location_not_needed: 'No work location is needed for this designation.',
     work_location_down_to: 'Choose the location down to the {level}.',
 };
 
@@ -26,18 +27,9 @@ function rows(response: unknown): unknown[] {
     return [];
 }
 
-type Entry = Record<string, any>;
-
-function entriesOf(chain: unknown): Entry[] {
-    if (Array.isArray(chain)) return chain as Entry[];
-    const hierarchy = (chain as Config | null)?.hierarchy;
-    return Array.isArray(hierarchy) ? hierarchy : [];
-}
-
-const levelOf = (entry: Entry) => String(entry?.level_mnemonic ?? entry?.level ?? '').toLowerCase();
-
 /** The chain down to `level`, in the shape it was stored in; null when it does not go deeper. */
 function cutChain(chain: unknown, level: string): { value: string; hierarchy: unknown } | null {
+    if (typeof chain === 'string') return null;
     const entries = entriesOf(chain);
     const at = entries.findIndex((entry) => levelOf(entry) === level);
     if (at < 0 || at === entries.length - 1) return null;
@@ -61,7 +53,10 @@ function ordered(flat: Level[]): Level[] {
 }
 
 /**
- * The Work location, as far down as the person's position needs it.
+ * The Work location, as far down as the person's position needs it. On the
+ * DA form it sits in the designation section, between the designation and
+ * "Reports to" (97c_designation_location_reporting.sql), so the position it
+ * reads is in the same section.
  *
  * It is the platform's geo widget, registered under its own type
  * ("geo-hierarchy"), and takes over only where the widget carries
@@ -173,28 +168,67 @@ export function GeoByPositionWidget(props: { config: Config } & Config) {
     // which it does only when the widget is not required.
     const inner = useMemo(() => ({ ...config, 'widget-required': required }), [config, required]);
 
+    // The top level (the country) has one value only: it is chosen here, as a
+    // person would choose it, and its box is hidden, so the form starts at the
+    // Region (DA-607). The stored chain still begins with the country. While the
+    // top level offers more than one value its box stays, so nothing is lost.
+    const holder = useRef<HTMLDivElement | null>(null);
+    const [rootHidden, setRootHidden] = useState(false);
+    const editable = Boolean(rule) && depth !== NONE && !config['widget-readonly'];
+    useEffect(() => {
+        if (!editable) return;
+        let tries = 0;
+        const timer = window.setInterval(() => {
+            tries += 1;
+            const first = holder.current?.querySelector('.GeoHierarchyWidget select') as HTMLSelectElement | null;
+            const choices = first ? Array.from(first.options).filter((option) => option.value !== '') : [];
+            if (first && choices.length === 1) {
+                if (first.value !== choices[0].value && !first.disabled) {
+                    // A controlled select: set its value as the browser would, then tell React.
+                    const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+                    setValue?.call(first, choices[0].value);
+                    first.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                if (first.value === choices[0].value) {
+                    setRootHidden(true);
+                    window.clearInterval(timer);
+                }
+            } else if (first && choices.length > 1) {
+                setRootHidden(false);
+                window.clearInterval(timer);
+            }
+            if (tries > 40) window.clearInterval(timer);
+        }, 250);
+        return () => window.clearInterval(timer);
+    }, [editable, depth, epoch]);
+
     if (!rule) return createElement(GeoHierarchyWidget as never, props as never);
     if (depth === NONE) {
         return createElement('p', { className: 'text-sm owt-text-muted mb-[10px]' }, label('work_location_not_needed'));
     }
     const widget = createElement(GeoHierarchyWidget as never, { ...props, config: inner, key: `${depth}-${epoch}` } as never);
-    if (!cut || config['widget-readonly']) return widget;
-    // The boxes below the position's level are hidden: one box per level, in
-    // order, under the widget's root (one column, widget-geo-layout.columnSpan 1).
-    // The levels shown are all required, so each label gets the platform's red
-    // star (the platform's widget is told it is not required, see `inner`).
+    if (config['widget-readonly']) return widget;
+    // One box per level, in order, under the widget's root (one column,
+    // widget-geo-layout.columnSpan 1). The boxes below the position's level are
+    // hidden; the levels shown are all required, so each label gets the
+    // platform's red star (the platform's widget is told it is not required, see `inner`).
     const step = `[data-oan-geo="${scope}"] .GeoHierarchyWidget > div.mb-\\[10px\\]`;
-    const css =
-        `${step}:nth-child(n+${index + 2}) { display: none !important; } ` +
-        `${step} label.owt-field-label::after { content: '*'; margin-left: 0.25rem; ` +
-        'color: var(--owt-widget-error-color); }';
-    const name = String(levels[index]?.level_mnemonic ?? depth);
-    const hint = name.charAt(0).toUpperCase() + name.slice(1);
+    let css = rootHidden ? `${step}:first-child { display: none !important; } ` : '';
+    let hint: ReturnType<typeof createElement> | null = null;
+    if (cut) {
+        css +=
+            `${step}:nth-child(n+${index + 2}) { display: none !important; } ` +
+            `${step} label.owt-field-label::after { content: '*'; margin-left: 0.25rem; ` +
+            'color: var(--owt-widget-error-color); }';
+        const name = String(levels[index]?.level_mnemonic ?? depth);
+        hint = createElement('p', { className: 'text-sm owt-text-muted mb-[10px]' },
+            label('work_location_down_to', { level: name.charAt(0).toUpperCase() + name.slice(1) }));
+    }
     return createElement(
         'div',
-        { 'data-oan-geo': scope },
-        createElement('style', null, css),
-        createElement('p', { className: 'text-sm owt-text-muted mb-[10px]' }, label('work_location_down_to', { level: hint })),
+        { 'data-oan-geo': scope, ref: holder },
+        css ? createElement('style', null, css) : null,
+        hint,
         widget,
     );
 }

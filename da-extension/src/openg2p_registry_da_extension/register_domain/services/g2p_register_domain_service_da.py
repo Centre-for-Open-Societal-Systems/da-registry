@@ -5,12 +5,23 @@ from datetime import date
 from openg2p_registry_core.services import G2PRegisterDomainService
 from sqlalchemy import text
 
-from .choice_check import validate_choices
-from .domain_validation_utils import as_int, parse_date, validation_error
+from .change_target import change_target
+from .choice_check import move_renamed_codes_when_applied, validate_choices
+from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
+from ... import contact_uniqueness
 from .fayda_uniqueness import duplicate_message, find_fayda_owner
-from . import location_depth, position_rights
-from .required_fields import DA_REGISTER_ID, describe, hidden_fields, is_blank, load_sections, problems
+from . import location_depth, position_rights, reporting_line, salutation_gender
+from .required_fields import (
+    DA_REGISTER_ID,
+    _same,
+    came_from_another_system,
+    describe,
+    hidden_fields,
+    is_blank,
+    load_sections,
+    problems,
+)
 from ...geo_codes import GEO_NAME_KEYS, geo_codes
 from .validation_rules import (
     EMAIL_PATTERN,
@@ -33,7 +44,7 @@ _logger = logging.getLogger("g2p-register-domain-service")
 MIN_BIRTH_YEAR_EC = 1920
 
 # The same limit as the Home address box on the form (96_home_address.sql).
-HOME_ADDRESS_MAX = 100
+HOME_ADDRESS_MAX = 200
 
 
 class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
@@ -58,13 +69,19 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             self._validate_joined_date(record)
             self._validate_passout_year(record)
             context = await self._condition_context(record, sections)
+            await self._validate_joined_after_birth(record)
             self._clear_hidden_fields(record, sections, context)
             self._fit_location(record, sections, context)
             await position_rights.check(record, sections)
             self._validate_required(record, sections, context)
             await self._validate_reports_to(record)
+            self._validate_reports_to_reason(record)
+            await self._validate_reporting_line(record, sections)
             await validate_choices(record, sections)
+            await self._validate_salutation_and_gender(record, sections)
+            await self._validate_marital_status_with_spouse(record, sections)
             await self._check_fayda_unique(record)
+            await self._check_contacts_unique(record)
             await self._sync_flattened_geo_names(record)
 
     # ------------------------------------------------------------ validation --
@@ -87,7 +104,7 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
                 continue
             label = NAME_FIELD_LABELS.get(field, field)
             if len(text) > NAME_MAX_LENGTH:
-                validation_error(f"{label}: too long. Enter {NAME_MAX_LENGTH} characters or fewer.")
+                validation_error(f"{label}: use {NAME_MAX_LENGTH} characters or fewer (this one has {len(text)}).")
             if not matches(NAME_PATTERN, text):
                 validation_error(
                     f"{label}: use letters (Latin or Ethiopic), "
@@ -184,7 +201,8 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
     def _validate_birth_ec(record: dict) -> None:
         """Month / Year of Birth in the Ethiopian calendar: a real month, a
         4-digit year of 1920 or later (the limit the form states), not in the future. No
-        minimum age: the FSD sets none (decision of 28 Oct 2026)."""
+        minimum age: the FSD sets none (decision of 28 Oct 2026). The birth
+        comes before the joining date (_validate_joined_after_birth)."""
         if "birth_month_ec" not in record and "birth_year_ec" not in record:
             return
         month = as_int(record.get("birth_month_ec")) if "birth_month_ec" in record else None
@@ -214,6 +232,56 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         joined = parse_date(record.get("joined_date"))
         if joined is not None and joined > date.today():
             validation_error("Joining date: the date is in the future. Enter today or an earlier date.")
+
+    @staticmethod
+    async def _validate_joined_after_birth(record: dict) -> None:
+        """The joining date comes after the birth. A section save or a change
+        request carries only one of them (date of birth in the personal
+        details, joining date in Position and reporting); the other is read
+        from the stored record. Kept apart from the condition context, which
+        the required and hidden field checks read."""
+        if not any(field in record for field in BIRTH_AND_JOINING_FIELDS):
+            return
+        missing = [field for field in BIRTH_AND_JOINING_FIELDS if field not in record]
+        if "birth_date" in missing and ("birth_month_ec" in record or "birth_year_ec" in record):
+            # The birth sent as month and year replaces a stored full date: compare with what was sent.
+            missing.remove("birth_date")
+        stored = await G2PRegisterDomainServiceDA._stored_values(record, missing) if missing else {}
+        message = joined_before_birth({**stored, **record})
+        if message:
+            validation_error(message)
+
+    @staticmethod
+    async def _validate_salutation_and_gender(record: dict, sections: list) -> None:
+        """The salutation goes with the gender (salutation_gender.py). A save or
+        change request may carry one of them; the other is read from the
+        stored record."""
+        await salutation_gender.check(
+            record, sections, lambda fields: G2PRegisterDomainServiceDA._stored_values(record, fields))
+
+    @staticmethod
+    async def _validate_marital_status_with_spouse(record: dict, sections: list) -> None:
+        """A DA with a Spouse among the family members / dependents stays
+        Married (DA-602; oan-marital-status-for in 90_dependents.sql). Checked
+        here for a change request, against the DA's saved rows; a form save
+        and submit are checked by the intake guard (required_fields_mixin.py),
+        which knows the submission. A status that does not change is not
+        refused, so a DA saved before the rule is not locked."""
+        target = change_target.get()
+        if not target or "marital_status" not in record:
+            return
+        from . import g2p_register_domain_service_dependent as dependents
+
+        rule = dependents.marital_rule(sections)
+        if not rule:
+            return
+        stored = await G2PRegisterDomainServiceDA._stored_values(record, ["marital_status"])
+        if stored and _same(record.get("marital_status"), stored.get("marital_status")):
+            return
+        rows = await dependents._stored_relationships(target)
+        message = dependents.marital_status_problem(record.get("marital_status"), list(rows.values()), rule)
+        if message:
+            validation_error(message)
 
     @staticmethod
     def _validate_passout_year(record: dict) -> None:
@@ -285,6 +353,109 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             validation_error("Reports to: a person cannot report to themselves. Choose another person.")
 
     @staticmethod
+    def _validate_reports_to_reason(record: dict) -> None:
+        """The reason the person reported to is in another place
+        (reporting_line.py): at most 200 characters once trimmed; blank is
+        none. It comes from the form only: a record from a file or DA Services
+        does not keep one, and without a person reported to there is none. A
+        reason given for a person of this place is dropped
+        (_reporting_line_message). A change request stores what was sent, so
+        the same is done again when it is applied (pre_approve)."""
+        field = reporting_line.REASON
+        if field not in record:
+            return
+        given = reporting_line.reason_of(record)
+        if not given or came_from_another_system(record) or ("reports_to" in record and is_blank(record.get("reports_to"))):
+            record[field] = None
+            return
+        if len(given) > reporting_line.REASON_MAX:
+            validation_error(
+                "Reports to, reason for another place: too long. "
+                f"Enter {reporting_line.REASON_MAX} characters or fewer."
+            )
+        record[field] = given
+
+    @staticmethod
+    async def _validate_reporting_line(record: dict, sections: list) -> None:
+        """The person reported to holds a higher designation and works in the
+        same place at their own level (reporting_line.py); with a reason for
+        another place, only the designation is checked. Checked when the
+        record brings a new or changed person reported to, reason, designation
+        or place; a change request carries only what changed, so the rest is
+        read from the stored record. A stored reason counts only for the person
+        it was given for: a new person reported to without a reason of its own
+        is checked for the place. A record from a file or DA Services is
+        checked without a reason of its own; the stored one counts while the
+        person reported to stays. A link that broke the rule before is not
+        locked: a save that changes none of these is not checked."""
+        rule = reporting_line.find_rule(sections)
+        if not rule:
+            return
+        fields = G2PRegisterDomainServiceDA._reporting_line_fields(rule)
+        if not any(field in record for field in fields):
+            return
+        stored = await G2PRegisterDomainServiceDA._stored_values(record, fields)
+        message = await G2PRegisterDomainServiceDA._reporting_line_message(
+            record, stored, rule, location_depth.find_rule(sections))
+        if message:
+            validation_error(message)
+
+    @staticmethod
+    def _reporting_line_fields(rule: dict) -> list[str]:
+        return ["reports_to", reporting_line.REASON, reporting_line.position_field(rule), "geo_code_hierarchy_json"]
+
+    @staticmethod
+    async def _reporting_line_message(
+        record: dict, stored: dict, rule: dict, depth_rule: dict | None, session=None,
+    ) -> str | None:
+        """Why the record, over its stored values, breaks the reporting line,
+        or None. Shared by a save (_validate_reporting_line) and the approval
+        of a change request (pre_approve). Leaves the reason in the record as
+        it should be stored: none from a file or DA Services (the stored one
+        stays while the person does), none for a new person without a reason
+        of its own, none without a person reported to, and none for a person
+        who fits the place without one (else it would later spare a move the
+        place check)."""
+        position = reporting_line.position_field(rule)
+        reason = reporting_line.REASON
+        new_person = "reports_to" in record and not _same(record.get("reports_to"), stored.get("reports_to"))
+        from_form = not came_from_another_system(record)
+        if not from_form:
+            record.pop(reason, None)
+        elif reason in record:
+            record[reason] = reporting_line.reason_of(record) or None
+        if new_person and reason not in record:
+            # The stored reason was for the person before: it goes with them, or
+            # it would later spare the new person the place check.
+            record[reason] = None
+        view = {**{k: v for k, v in stored.items() if k not in record and not is_blank(v)}, **record}
+        if is_blank(view.get("reports_to")):
+            if reason in record:
+                record[reason] = None
+            return None
+        if is_blank(view.get(position)):
+            return None
+        person = await reporting_line.candidate(str(view["reports_to"]), session)
+        if person is None:
+            return None  # refused by _validate_reports_to when it was sent
+        if view.get(reason) and reporting_line.problem({**view, reason: None}, person, rule, depth_rule) is None:
+            # Sent or stored: a person who now fits the place needs no reason
+            # (the form clears it too), or a later move would skip the check.
+            record[reason] = view[reason] = None
+        if stored:
+            level = reporting_line.level_of(depth_rule, person.get("position"), rule)
+            changed = (
+                new_person
+                or (reason in record and not _same(reporting_line.reason_of(record), reporting_line.reason_of(stored)))
+                or (position in record and not _same(record.get(position), stored.get(position)))
+                or reporting_line.location_changed(
+                    record, stored, level, reporting_line.level_of(depth_rule, view.get(position)))
+            )
+            if not changed:
+                return None
+        return reporting_line.problem(view, person, rule, depth_rule, may_give_reason=from_form)
+
+    @staticmethod
     async def _condition_context(record: dict, sections: list) -> dict:
         """The stored values of the fields the sections' conditions read and the
         record does not carry: a change of the Work location alone does not
@@ -298,6 +469,13 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
             for field in condition_fields(schema)
             if field not in record and field.replace("_", "").isalnum()
         })
+        return await G2PRegisterDomainServiceDA._stored_values(record, wanted)
+
+    @staticmethod
+    async def _stored_values(record: dict, wanted: list[str]) -> dict:
+        """The stored values of these fields: from the register record a change
+        request is for, else from the record (register, then intake) with the
+        record's id. Empty when there is nothing to read."""
         if not wanted:
             return {}
         from .position_rights import _change_target
@@ -357,6 +535,18 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         if message:
             validation_error(message)
 
+    @staticmethod
+    async def _check_contacts_unique(record: dict) -> None:
+        """One email and one phone number per person: refuse a value that an
+        active record or a live submission of the DA or the Staff register
+        already holds (see contact_uniqueness)."""
+        # The record a change request is for, when the row does not name it:
+        # a section is sent whole, so a row carries the record's own number.
+        own = change_target.get() or str(record.get("internal_record_id") or "")
+        message = await contact_uniqueness.taken({**record, "internal_record_id": own})
+        if message:
+            validation_error(message)
+
     async def _sync_flattened_geo_names(self, record: dict) -> None:
         """Flatten geo_code_hierarchy_json into region/zone/woreda/kebele_name
         so the list view and filters can use plain columns."""
@@ -402,6 +592,64 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         "region_name", "zone_name", "woreda_name", "kebele_name",
         "region_code", "zone_code", "woreda_code", "kebele_code",
     )
+
+    async def pre_approve(self, change_request, session):
+        """One email and one phone number per person (contact_uniqueness),
+        asked again when the change is applied: the value was free when the
+        change request was made, and someone may have taken it while the
+        request waited for its approvers. The same for the reporting line
+        (reporting_line.py): the person reported to may have been moved or
+        given another designation meanwhile."""
+        await super().pre_approve(change_request, session)
+        # A renamed Master Data code (GENDER MALE -> Male) is applied as the list has it (choice_check.py).
+        await move_renamed_codes_when_applied(change_request, session, lambda: load_sections(DA_REGISTER_ID))
+        message = await contact_uniqueness.taken_by_change_request(change_request, session)
+        if message:
+            validation_error("Cannot apply this change. " + message)
+        await self._check_reporting_line_when_applied(change_request, session)
+
+    @staticmethod
+    async def _check_reporting_line_when_applied(change_request, session) -> None:
+        """The reporting line, asked again on the approval's session, over the
+        record as the register holds it now (_reporting_line_message). A change
+        request is applied as it was sent, not as it was checked, so its reason
+        is also set here as it should be stored: trimmed, and none from a file
+        or DA Services, for a new person without a reason of its own, without a
+        person reported to, or for a person who fits the place."""
+        from openg2p_registry_core.models import G2PRegisterChangeRequestPayload
+        from sqlalchemy.orm.attributes import flag_modified
+
+        payload = await session.get(G2PRegisterChangeRequestPayload, change_request.change_request_id)
+        # Rows that may touch the line; the position field is the rule's, read below.
+        touching = {"reports_to", reporting_line.REASON, "position", "geo_code_hierarchy_json"}
+        rows = [r for r in ((payload.change_payload if payload else None) or [])
+                if isinstance(r, dict) and r.get("edit_action") not in ("DELETE", "NO_CHANGE") and touching & r.keys()]
+        if not rows:
+            return
+        sections = await load_sections(DA_REGISTER_ID)
+        rule = reporting_line.find_rule(sections)
+        if not rule:
+            return
+        fields = G2PRegisterDomainServiceDA._reporting_line_fields(rule)
+        rows = [r for r in rows if any(field in r for field in fields)]
+        if not rows:
+            return
+        columns = ", ".join(f'"{field}"' for field in fields)
+        stored = (
+            await session.execute(
+                text(f'SELECT {columns} FROM "public"."g2p_register_das" WHERE "internal_record_id" = :id'),
+                {"id": change_request.internal_record_id},
+            )
+        ).mappings().first()
+        stored = dict(stored) if stored else {}
+        depth_rule = location_depth.find_rule(sections)
+        before = json.dumps(payload.change_payload, sort_keys=True, default=str)
+        for row in rows:
+            message = await G2PRegisterDomainServiceDA._reporting_line_message(row, stored, rule, depth_rule, session)
+            if message:
+                validation_error("Cannot apply this change. " + message)
+        if json.dumps(payload.change_payload, sort_keys=True, default=str) != before:
+            flag_modified(payload, "change_payload")
 
     async def post_approve(self, change_request, session):
         """A change request stores only what the form sent: the Kebele id and

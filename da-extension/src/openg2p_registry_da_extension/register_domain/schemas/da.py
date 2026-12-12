@@ -30,6 +30,7 @@ class G2PSchemaDA:
     joined_date: Optional[date] = None
     passout_year: Optional[int] = None
     reports_to: Optional[str] = None  # DA-ID of the person this one reports to
+    reports_to_reason: Optional[str] = None  # why that person is in another place, if they are
     source: Optional[str] = None  # a DA_SOURCE code from Master Data
 
     upstream_reference: Optional[str] = None

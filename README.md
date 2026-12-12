@@ -22,7 +22,7 @@ version is numbered and promoted: [release](docs/release.md). What changed: [CHA
 | `docker/db-seed/` | db-seed image: the extension's configuration only (metadata, AWE seed, templates) |
 | `docker/local-dev/data-loaders/` | Local-only loader for the code lists (not a deployable image; they move to openg2p-data, see `docs/refactor/moves-to-openg2p-data/`) |
 | `docker/local-dev/` | Config for the local stack (Keycloak, IAM, AWE, ID generator, Postgres, geo seed) |
-| `import-templates/` | Blank CSV and Excel templates for bulk import |
+| `import-templates/` | Blank CSV and Excel templates for bulk import (DA and Staff) |
 | `docker-compose.yml` | Self-contained local stack |
 | `Jenkinsfile`, `ci/pipelines/` | CI/CD: builds and pushes images to ECR (`eoan/da-registry/<component>-<RP version>`, tag `<version>-<branch>.<build>` from `init.yaml`); on `develop`, also upgrades the existing dev release `da-registry` (namespace `da-registry`) |
 | `ci/deploy/` | The pinned central chart: `oan-chart.json` (oan-helm commit, chart version, archive and public-values SHA-256), `oan_chart.py` (download and verification), see `ci/deploy/README.md` |
@@ -44,6 +44,33 @@ version is numbered and promoted: [release](docs/release.md). What changed: [CHA
 Fields, code lists and validation rules: see the design document
 (`DA_Registry_Design_*.pdf`). The server-side rules are in
 `register_domain/services/validation_rules.py` and apply to every entry path.
+
+Designation, location and reporting is one section of the DA form
+(`da_service_section_02`, `meta_data/zz-oan/97c_designation_location_reporting.sql`):
+the designation, then the Work location down to the level the designation needs
+(`location_depth.py`), then "Reports to". A person reports to someone of a
+higher designation (Development agent < Senior DA < Supervisor < Executive
+officer = Communication officer < Admin) in the same place at that person's
+own level: a senior DA or a supervisor in the same Woreda (a senior DA works
+in one Kebele and is reported to from the whole Woreda), an executive officer
+in the same Zone; the administrator and a communication officer may be in any
+place. The form lists only those people, and the server refuses any
+other on a save, a change request, a file import, a DA Services push and on
+submit (`reporting_line.py`, key `oan-reports-to-rank`). A link stored before
+the rule is not refused until the person reported to, the designation or the
+location changes.
+
+Someone in another place: in the "Reports to" popup, "Show people from other
+places" lists the people of a higher designation in every place. A person
+chosen from another place needs a reason (at most 200 characters, for example
+"Woreda supervisor on leave"), stored in `reports_to_reason` and shown on the
+record page as "Other place: <reason>". With a reason the server checks the
+designation only. Only the form or a registry staff user's change
+request on `da_service_section_02` can give one; DA Services must not send it. A
+file import and a DA Services push cannot give one: they are checked for the
+place, except that a reason already approved still counts while a push keeps the
+same `reports_to`. A reason is stored only when the person
+reported to is in another place.
 
 ## Bulk import (CSV / Excel)
 
@@ -74,8 +101,9 @@ endpoints that would do so answer `AWE_APPROVAL_REQUIRED`
 
 A Development Agent's own profile: a DA signs in to DA Services, not to the
 registry. DA Services calls the staff API with its service account (role Data
-Editor), finds the DA by DA-ID and lets them change only their own contact,
-service and location details; the change request takes the normal two-stage
+Editor), finds the DA by DA-ID and lets them change only their own contact
+details and, in the designation section, the joining date, specialisation and
+Work location; the change request takes the normal two-stage
 approval. See `docs/rbac-registry-roles.md` §5.
 
 One DA per Fayda ID (`register_domain/services/fayda_uniqueness.py`): every save
@@ -86,6 +114,81 @@ record's own id is left out, so re-saving a section is not a duplicate. Rows of
 one file that race each other are caught again at approval (the approver sees
 the duplicate in the submission's deduplication results) and finally by the
 unique index on active register rows.
+
+One email and one phone number per person, across the DA and the Staff registers (`contact_uniqueness.py`): an email
+is a person's sign-in, and Keycloak keeps one account per email; a phone number is how a person is reached. A save (web
+form, file import, DA Services push, change request) is refused when the email or the phone number already belongs to
+an active record of either register, to a submission of either register that is waiting for approval, or to a change
+request of another record that is waiting for approval, with the reason ("This email is already registered as DA-…",
+"This phone number is already registered as STAFF-…"; the value itself is left out, because the platform logs the
+reason). A change request is asked again when it is applied. A draft, a
+rejected submission and a record that is no longer active do not hold a value. Emails are compared without regard to
+capitals and spaces; phone numbers by their nine national digits, so `0911234567`, `+251911234567` and `911234567` are
+one number. Only the phone number itself is one person's: the Telegram and the alternate number may be shared. The form
+is asked again when it is sent for approval, and two submits of one value take turns, so of two drafts or two rows of
+one file with the same email or number only the first goes on. Each register table also has a unique index on the
+emails, and one on the phone numbers, of its active records; an index is left out, with a warning at startup, where
+active records already share a value. Those records are left as they are, and they can still be saved:
+only a new or changed email or number is checked, so a record keeps the value it already has.
+
+## The Staff register
+
+A second register of the same registry: the staff of the Ministry of Agriculture
+and the bureaus. It stands on its own beside the DA register; neither reads the
+other's configuration, code lists, rules or tables, so a change to one changes
+nothing for the other.
+
+| What | Where |
+|---|---|
+| Register, form, record page, labels | `meta_data/zz-staff/10_staff_register.sql` (everything written out; nothing copied from DA) |
+| Tables and fields | `register_domain/models/staff.py`, `register_domain/schemas/staff.py` (`g2p_register_staffs`, `g2p_register_history_staffs`, `g2p_intake_form_staffs`) |
+| Rules of the form | `register_domain/services/g2p_register_domain_service_staff.py` |
+| File import | `meta_data/zz-staff/20_staff_import.sql`, `ingestion_pipeline/enricher_services/g2p_staff_enricher_services.py`, `templates/import_file_to_openg2p_staff.json.j2` |
+
+The form asks for the Department (`STAFF_DEPARTMENT`) and the Designation
+(`STAFF_POSITION`, the field `position`): Master Data code lists made from the
+Ministry's units and designations. Marital status is `DA_MARITAL_STATUS`, the
+same list as the DA form. "Reports to" is
+the Staff ID of an active record of the Staff register (the Minister reports to
+no one). The Work location goes as far down as the level of the designation: none
+for a federal one, then Region, Zone, Woreda and Kebele. It is in the same section
+of the form as the designation, because a change request carries only the fields of
+one section: a change to a designation of a deeper level must bring the Work location
+down to that level, and is refused without it. The Staff ID is `STAFF-`
+and 10 digits, from the ID generator pool `staff` (`docker/local-dev/id-generator.yaml`
+locally, `registry.idgenerator` in the Helm values on a cluster).
+
+Bulk import: Staff portal > Staff > Create New Submission > Import from file >
+Staff Import, from `import-templates/Staff_Import_Template.xlsx` (drop-downs, a
+"Lists" sheet and a "How to fill" sheet) or `.csv`. A row is refused with a
+readable reason, the others carry on; an accepted row waits for approval like a
+form someone typed in.
+
+Approval. Registering a staff member, on the form or from a file, goes through
+the same two stages as a development agent (`registry.intake_form.da`). A change
+to a staff member is approved too, under the Staff register's own policy
+`registry.change_request.staff` (`awe_meta_data/50_staff_change_request.sql`):
+two stages, each with its own approver (`alex.carter`, then `nina.patel`), so no one
+person carries a change through; `admin` is on neither stage. These are the
+platform's example users: an environment's approvers are set in the AWE admin
+portal, and the seed adds its two only to a stage that has none. A change to a
+development agent is still applied without an approval in the registry, because
+DA Services approves it first.
+
+One staff member per Fayda ID: a save (form, file import, change request) is
+refused when the Fayda ID already belongs to an active staff record or to a staff
+submission waiting for approval, and a unique index on the active records is the
+last guard. The check is within the Staff register; the DA register has its own.
+
+The list page labels a field by register ("Staff ID", not the registry-wide
+"DA-ID") through one copied platform page,
+`ui/staff-ui/overrides/src/app/[locale]/register/[type]/page.tsx`. It differs
+from the platform's by a label lookup; `test/test_staff_ui_page_copy.py` holds
+the difference and fails when the staff-ui pin (`ui/staff-ui/deps.json`) moves,
+which is when the copy must be taken again.
+The two Staff code lists are in the openg2p-data pack since its PR #92, the
+commit db-seed pins. db-seed does not load code lists: a cluster's Master Data
+has them once the Commons seed has loaded a pack at or after that PR.
 
 ## DA Services (Frappe) → registry
 

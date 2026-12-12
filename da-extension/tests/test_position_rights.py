@@ -57,7 +57,7 @@ class NewRecordTests(unittest.TestCase):
     def test_a_supervisor_cannot_register_anyone_above_that(self):
         for position in ("SUPERVISOR", "COMMUNICATION_OFFICER", "EXECUTIVE_OFFICER", "ADMIN"):
             message = problem({"position": position}, SUPERVISOR)
-            self.assertIn("only an administrator can give this position", message, position)
+            self.assertIn("only an administrator can give this designation", message, position)
             self.assertIn(position, message)
 
     def test_an_administrator_registers_anyone(self):
@@ -205,6 +205,29 @@ class ChangeTargetTests(unittest.TestCase):
         self.assertEqual(asyncio.run(Service().create_change_request(payload)), "created")
         self.assertEqual(seen, ["my-record"])
         self.assertIsNone(pr._change_target.get())
+
+    def test_the_mixin_keeps_the_rows_the_request_deletes(self):
+        from openg2p_registry_da_extension.register_domain.services.change_target import change_deleted
+
+        seen = []
+
+        class Platform:
+            async def create_change_request(self, payload, *args, **kwargs):
+                seen.append(change_deleted.get())
+                return "created"
+
+        class Service(pr.ChangeTargetMixin, Platform):
+            pass
+
+        payload = SimpleNamespace(internal_record_id="my-record", change_payload=[
+            SimpleNamespace(internal_record_id="row-1", edit_action="DELETE"),
+            {"internal_record_id": "row-2", "edit_action": "DELETE"},
+            SimpleNamespace(internal_record_id="row-3", edit_action="UPDATE"),
+            SimpleNamespace(internal_record_id="", edit_action="ADD"),
+        ])
+        asyncio.run(Service().create_change_request(payload))
+        self.assertEqual(seen, [frozenset({"row-1", "row-2"})])
+        self.assertEqual(change_deleted.get(), frozenset())
 
 
 class CallerTests(unittest.TestCase):

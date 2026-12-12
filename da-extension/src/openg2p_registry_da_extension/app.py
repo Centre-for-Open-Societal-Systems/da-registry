@@ -16,24 +16,30 @@ from .register_domain.models import (
     G2PIntakeFormDA,
     G2PIntakeFormDependent,
     G2PIntakeFormQualification,
+    G2PIntakeFormStaff,
     G2PRegisterDA,
     G2PRegisterDependent,
     G2PRegisterHistoryDA,
     G2PRegisterHistoryDependent,
     G2PRegisterHistoryQualification,
+    G2PRegisterHistoryStaff,
     G2PRegisterQualification,
+    G2PRegisterStaff,
 )
 from .register_domain.services import (
     G2PRegisterDomainServiceDA,
     G2PRegisterDomainServiceDependent,
     G2PRegisterDomainServiceQualification,
+    G2PRegisterDomainServiceStaff,
+    install_da_attribute_value_validator,
+    install_da_awe_proxy_service,
     install_da_change_request_service,
     install_da_import_approval_workflow,
     install_da_intake_guard,
 )
 
 from .schema_migration import add_missing_mapped_columns
-from .startup_migration import LOCK_TIMEOUT, migrate, retry_on_lock_timeout
+from .startup_migration import LOCK_TIMEOUT, migrate, retry_on_lock_timeout, unique_fayda_on
 
 _logger = logging.getLogger(_config.logging_default_logger_name)
 
@@ -58,15 +64,25 @@ class Initializer(BaseInitializer):
         # See services/direct_approval.py.
         install_da_change_request_service()
 
+        # A code the openg2p-data pack renamed (GENDER MALE -> Male) passes the
+        # platform's coded-value check as its list has it. See
+        # services/renamed_code_validator.py.
+        install_da_attribute_value_validator()
+
         # A form cannot be saved with its required fields left out or sent for
         # approval incomplete; required = widget-required in the register
         # metadata. See services/da_intake_guard.py.
         install_da_intake_guard()
 
+        # A rejection carries a remark: the staff API refuses a reject decision
+        # without a comment. See services/reject_needs_comment.py.
+        install_da_awe_proxy_service()
+
         G2PRegisterDomainFactory()
         G2PRegisterDomainServiceDA()
         G2PRegisterDomainServiceQualification()
         G2PRegisterDomainServiceDependent()
+        G2PRegisterDomainServiceStaff()
 
     async def fastapi_app_startup(self, app):
         # Also run the idempotent migration on startup, not only on the CLI
@@ -102,6 +118,9 @@ class Initializer(BaseInitializer):
         await G2PRegisterDependent.create_migrate()
         await G2PRegisterHistoryDependent.create_migrate()
         await G2PIntakeFormDependent.create_migrate()
+        await G2PRegisterStaff.create_migrate()
+        await G2PRegisterHistoryStaff.create_migrate()
+        await G2PIntakeFormStaff.create_migrate()
 
         # Add-only: any mapped column a table created by an older release lacks.
         # The catalog is read first; an ALTER runs only for a missing column,
@@ -116,6 +135,9 @@ class Initializer(BaseInitializer):
             G2PRegisterDependent,
             G2PRegisterHistoryDependent,
             G2PIntakeFormDependent,
+            G2PRegisterStaff,
+            G2PRegisterHistoryStaff,
+            G2PIntakeFormStaff,
         ]
         await retry_on_lock_timeout(
             lambda: add_missing_mapped_columns(dbengine.get(), models, lock_timeout=LOCK_TIMEOUT)
@@ -124,4 +146,6 @@ class Initializer(BaseInitializer):
         # Columns, defaults, indexes and triggers added after the first release,
         # then the data backfills: only what is missing, never waiting on a
         # table lock without limit. See startup_migration.py.
+        # One active record per Fayda ID in the Staff register as well (the DA register has it already).
+        unique_fayda_on(G2PRegisterStaff.__tablename__)
         await migrate(dbengine.get())

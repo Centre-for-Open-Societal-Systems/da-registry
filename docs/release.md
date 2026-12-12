@@ -33,6 +33,25 @@ still have the same one. See [promotion version](../ci/release/README.md).
 
 Before step 2, add the changes to [CHANGELOG.md](../CHANGELOG.md) under a heading for the version being promoted.
 
+### Check: the old Work location section
+
+The release with `97c_designation_location_reporting.sql` removes the DA section `da_location_section_03`. Its seed
+moves the section's change requests (pending ones too), their documents and the version history to
+`da_service_section_02` before it deletes the section, and logs an `ERROR` if a change request is left behind (the seed hook still exits
+0, so the query below is the real check). Before and after
+the merge to `develop`, and before and after the staging deploy, run on `da_registry_db` (counts only, no personal
+data):
+
+```sql
+SELECT approval_status, count(*) FROM g2p_register_change_requests
+WHERE section_id = 'da_location_section_03' GROUP BY approval_status;
+SELECT count(*) FROM g2p_register_history_das WHERE section_id = 'da_location_section_03';
+```
+
+Before: any number, nothing to do. After: no rows from the first query and `0` from the second. A pending request
+that was moved is decided on `da_service_section_02`. When approved it is checked against the new reporting rule, so
+one whose DA's Reports to breaks the rule can only be rejected and made again.
+
 ## Changing the platform version
 
 The platform version is owned centrally: an oan-helm release of the chart moves first. Then:

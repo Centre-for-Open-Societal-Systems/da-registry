@@ -1,7 +1,7 @@
 -- Home address of a development agent, in the contact section.
 --
 -- "Work location" (Region, Zone, Woreda, Kebele) is where the DA works. Where
--- the DA lives is one line of free text, up to 100 characters, kept in the
+-- the DA lives is one line of free text, up to 200 characters, kept in the
 -- platform's own address_line_1 column, so no column is added. It is
 -- optional: records saved before it, file imports and DA Services pushes have
 -- none. The API applies the same limit (g2p_register_domain_service_da.py).
@@ -32,7 +32,7 @@ SET "section_ui_schema" = jsonb_set(
               'widget-label', 'Home address',
               'widget-required', false,
               'widget-data-path', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90.address_line_1',
-              'widget-data-validation', jsonb_build_object('maxLength', 100)
+              'widget-data-validation', jsonb_build_object('maxLength', 200)
             ))
           )
         )

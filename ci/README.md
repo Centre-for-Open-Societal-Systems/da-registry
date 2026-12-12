@@ -53,13 +53,13 @@ deployment, so the test names what broke:
 | `test_search_text.py` | `search_text` is built only from real columns, and raw register INSERTs write it. |
 | `test_awe_policy_keys.py` | Registry approval bindings, AWE policies, stages and approver rules join on `policy_key`. |
 
-Two known gaps are allowed by name in `test_metadata_consistency.py`, and the test fails once either is fixed, so
-the entry is removed with the fix:
+Known gaps are allowed by name in `test_metadata_consistency.py`, and the test fails once one is fixed, so the
+entry is removed with the fix:
 
 - `KNOWN_UNSTORED`: the import template writes `source` into each qualification row, and the Qualification register
   has no `source` column, so it is never stored.
-- `KNOWN_NOT_IN_PACK`: the family Relationship list `DA_RELATIONSHIP` is not in openg2p-data at the commit db-seed
-  pins. It is on openg2p-data develop.
+- `KNOWN_NOT_IN_PACK`: empty. Every list the forms name is in openg2p-data at the commit db-seed pins; a list is
+  named here only while the pin does not have it.
 
 The other tests cover the CI and deploy scripts: rollback and the pin updater (`test_deploy_ci.py`), the chart pin
 (`test_oan_chart.py`), image names (`test_image_names.py`), ECR settings (`test_ecr_repository.py`), the green-checks

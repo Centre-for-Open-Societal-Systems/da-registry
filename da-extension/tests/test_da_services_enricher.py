@@ -77,11 +77,34 @@ class TestDAServicesEnricher(unittest.TestCase):
         self.resolve_by_id.assert_called_once_with("kebele-ET010101101001")
         self.resolve.assert_not_called()
 
+    def test_the_log_line_keeps_the_reference_and_names_no_person(self):
+        message = dict(MESSAGE, da=dict(MESSAGE["da"], fayda_id="9" * 16))  # made up
+        with self.assertLogs(module._logger, "INFO") as logs:
+            out = self.enrich(message, session=None)
+        text = "\n".join(logs.output)
+        self.assertIn("DA Services record FR-DA-0001 enriched: kebele Adi Hageray", text)
+        self.assertNotRegex(text, r"\d{16}")
+        for field in ("foundational_id", "first_name", "middle_name", "last_name", "mobile_number",
+                      "telegram_number", "alternate_number", "email"):
+            if out.get(field):
+                self.assertNotIn(str(out[field]), text, field)
+
     def test_location_by_names_when_no_kebele_id(self):
         da = {k: v for k, v in MESSAGE["da"].items() if k != "kebele_id"}
         da.update(region="Tigray", zone="North Western", woreda="Tahtay Adiyabo", kebele="Adi Hageray")
         self.enrich(dict(MESSAGE, da=da), session=None)
         self.resolve.assert_called_once()
+
+    def test_a_joining_date_not_after_the_birth_is_refused_as_an_invalid_field(self):
+        # DA-598. Born in Yekatit 1986; 20 February 1994 is 13 Yekatit 1986.
+        from openg2p_registry_da_extension.register_domain.services.push_status import exception_type
+
+        message = dict(MESSAGE, da={**MESSAGE["da"], "joining_date": "1994-02-20"})
+        with self.assertRaisesRegex(ValueError, "Joining date: the date is on or before the date of birth") as ctx:
+            self.enrich(message, session=None)
+        self.assertEqual(exception_type(str(ctx.exception)), "INVALID_FIELD")
+        message = dict(MESSAGE, da={**MESSAGE["da"], "joining_date": "1994-03-10"})  # 1 Megabit 1986
+        self.assertEqual(self.enrich(message, session=None)["joined_date"], "1994-03-10")
 
     def test_source_defaults_to_web_intake(self):
         msg = {k: v for k, v in MESSAGE.items() if k != "source"}
