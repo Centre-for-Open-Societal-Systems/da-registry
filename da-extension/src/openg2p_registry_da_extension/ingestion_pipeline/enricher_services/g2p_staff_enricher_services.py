@@ -39,6 +39,7 @@ from openg2p_registry_core.interfaces import G2PPayloadEnricherInterface
 from sqlalchemy.orm import Session
 
 from ...geo_codes import geo_codes
+from ...register_domain import codelists
 from ...register_domain.services.domain_validation_utils import joined_before_birth
 from ...register_domain.services.required_fields import incomplete_reason, load_sections_sync
 from . import master_data_api
@@ -191,13 +192,19 @@ def _same(text: Any) -> str:
 
 def code_of(field: str, value: str | None, lists: dict[str, tuple[str, str]]) -> str | None:
     """The code of a value given as the code or as the label, whatever the
-    case; None for a blank. Anything else is refused, with what is allowed."""
+    case; None for a blank. A value that is a code exactly is that code, and a
+    code the openg2p-data pack renamed (GENDER MALE -> Male, codelists.py) is
+    read as the list has it. Anything else is refused, with what is allowed."""
     if not value:
         return None
     if field not in lists:
         return value
     attribute, label = lists[field]
-    values = list_values(attribute)
+    every = list_values(attribute)
+    values = {code: every[code] for code in codelists.without_renamed(attribute, every)}
+    listed = codelists.as_listed(attribute, str(value).strip(), values)
+    if listed in values:
+        return listed
     wanted = _same(value)
     for code, display in values.items():
         if wanted in (_same(code), _same(display)):

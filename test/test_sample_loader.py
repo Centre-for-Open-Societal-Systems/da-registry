@@ -88,7 +88,7 @@ def test_iam_and_master_data_are_the_hosts_beside_keycloak(loader, monkeypatch, 
 
 def test_image_pins_an_openg2p_data_with_the_sample_das():
     text = (SEED / "Dockerfile").read_text(encoding="utf-8")
-    assert "ARG OPENG2P_DATA_REF=15e18cbd127ad2ba0d4efcb076e4edcf7d1104ae" in text
+    assert "ARG OPENG2P_DATA_REF=6fd66b59b792980e32121587c33252b9d43275d0" in text
 
 
 class FlakyOpener:
@@ -468,3 +468,44 @@ def test_staff_calls_go_as_the_signed_in_submit_user_and_master_data_keeps_the_c
     monkeypatch.setattr(loader, "http", lambda *a, **k: (200, b'{"response_header": {"response_status": "SUCCESS"}}'))
     assert client.call(client.master_data, "/geo/get_all_geo_levels", {})[0] is True
     assert kinds == ["mds"]
+
+
+class ListClient:
+    """Master Data answers for code_lists(): the value ids of each list, or a failure."""
+
+    master_data = "mds"
+
+    def __init__(self, lists):
+        self.lists, self.asked = lists, []
+
+    def call(self, base, path, payload, pagination=None, once=False):
+        self.asked.append((base, path, payload["attribute_id"]))
+        codes = self.lists.get(payload["attribute_id"])
+        if codes is None:
+            return False, "HTTP 503", None
+        return True, "", {"attribute_values": [{"value_id": code} for code in codes]}
+
+
+def test_coded_fields_are_sent_as_the_master_data_list_spells_them(loader):
+    # The pack's people carry the recoded shared lists (openg2p-data PR #94: Male, married); the DA form reads GENDER
+    # and DA_MARITAL_STATUS, whatever codes this Master Data has.
+    da = {**DA, "prefix": "MR"}
+    person = {"gender": "Male", "marital_status": "married"}
+    client = ListClient({"GENDER": ["Female", "Male", "OTHER", "UNKNOWN"], "PREFIX": ["MR", "MRS"],
+                         "DA_MARITAL_STATUS": ["SINGLE", "MARRIED"]})
+    lists = loader.code_lists(client)
+    assert sorted(a for _, _, a in client.asked) == ["DA_MARITAL_STATUS", "GENDER", "PREFIX"]
+    identity = loader.sections_for(da, person, lists)["identity"]
+    assert (identity["prefix"], identity["gender"], identity["marital_status"]) == ("MR", "Male", "MARRIED")
+    old = loader.code_lists(ListClient({"GENDER": ["FEMALE", "MALE"], "DA_MARITAL_STATUS": ["MARRIED"]}))
+    identity = loader.sections_for(da, person, old)["identity"]
+    assert (identity["prefix"], identity["gender"], identity["marital_status"]) == ("MR", "MALE", "MARRIED")
+
+
+def test_a_list_not_read_leaves_the_pack_codes(loader):
+    lists = loader.code_lists(ListClient({}))
+    assert lists == {}
+    identity = loader.sections_for(DA, {"gender": "Male", "marital_status": "married"}, lists)["identity"]
+    assert (identity["gender"], identity["marital_status"]) == ("Male", "married")
+    assert loader.as_listed("ab", ["AB", "ab"]) == "ab"  # a code exactly wins
+    assert loader.as_listed(None, ["MALE"]) is None

@@ -396,17 +396,52 @@ def seed_approval_policies() -> None:
 # ------------------------------------------------------------------- main
 
 
-def sections_for(da: dict, person: dict) -> dict:
+# The Master Data lists of the identity section's coded fields. The pack's people
+# carry the codes of the shared lists, which the pack recodes now and then (its
+# PR #94: GENDER MALE -> Male, MARITAL_STATUS MARRIED -> married), while the DA
+# form reads GENDER and its own DA_MARITAL_STATUS (MARRIED). A code is sent as
+# the list in this Master Data spells it.
+CODED_FIELDS = {"prefix": "PREFIX", "gender": "GENDER", "marital_status": "DA_MARITAL_STATUS"}
+
+
+def code_lists(client) -> dict:
+    """{attribute_id: [value_id]} for the lists CODED_FIELDS names; a list that
+    cannot be read is left out (its codes are then sent as the pack has them)."""
+    lists = {}
+    for attribute in sorted(set(CODED_FIELDS.values())):
+        ok, err, payload = client.call(client.master_data, "/attributes/get_attribute_values",
+                                       {"attribute_id": attribute}, {"current_page": 1, "page_size": 1000})
+        rows = payload.get("attribute_values") if isinstance(payload, dict) else payload
+        codes = [str(row["value_id"]) for row in rows or [] if isinstance(row, dict) and row.get("value_id")]
+        if ok and codes:
+            lists[attribute] = codes
+        else:
+            log(f"Master Data list {attribute} not read ({err or 'no values'}); its codes are sent as the pack has them")
+    return lists
+
+
+def as_listed(value, codes):
+    """`value` as the list spells it: itself when the list has it, else the code
+    that differs only in letter case; unchanged when there is none."""
+    if not isinstance(value, str) or not codes or value in codes:
+        return value
+    return next((code for code in codes if code.casefold() == value.casefold()), value)
+
+
+def sections_for(da: dict, person: dict, lists: dict | None = None) -> dict:
     phone = person.get("phone") or ""
     mobile = da.get("mobile_number") or ("0" + phone[4:] if phone.startswith("+251") else phone or None)
+    identity = {
+        "prefix": da.get("prefix"), "first_name": person.get("given_name") or da.get("first_name"),
+        "middle_name": person.get("fathers_name") or da.get("middle_name"), "last_name": da.get("last_name"),
+        "foundational_id": da["fayda_fan"], "gender": da.get("gender") or person.get("gender"),
+        "marital_status": da.get("marital_status") or person.get("marital_status"),
+        "birth_month_ec": da.get("birth_month_ec"), "birth_year_ec": da.get("birth_year_ec"),
+    }
+    for field, attribute in CODED_FIELDS.items():
+        identity[field] = as_listed(identity[field], (lists or {}).get(attribute))
     return {
-        "identity": {
-            "prefix": da.get("prefix"), "first_name": person.get("given_name") or da.get("first_name"),
-            "middle_name": person.get("fathers_name") or da.get("middle_name"), "last_name": da.get("last_name"),
-            "foundational_id": da["fayda_fan"], "gender": da.get("gender") or person.get("gender"),
-            "marital_status": da.get("marital_status") or person.get("marital_status"),
-            "birth_month_ec": da.get("birth_month_ec"), "birth_year_ec": da.get("birth_year_ec"),
-        },
+        "identity": identity,
         "contact": {"mobile_number": mobile, "email": da.get("email"),
                     "telegram_number": da.get("telegram_number"), "alternate_number": da.get("alternate_number")},
         "service": {"education_level": da.get("education_level"), "specialisation": da.get("specialisation"),
@@ -632,6 +667,7 @@ def main() -> int:
     except Exception as exc:
         log(f"Master Data geography unavailable ({exc!r}): sample DAs not submitted.")
         return 0
+    lists = code_lists(client)
     tally = {"approved": 0, "skipped": 0, "failed": 0, "left for the next run": 0}
     for da in das or []:
         if time.time() > STARTED + TIME_BUDGET:
@@ -639,7 +675,7 @@ def main() -> int:
             continue
         try:
             outcome = load_one(client, approvers, approve_timeout, index, id_map, da,
-                               people.get(da.get("individual_id")) or {})
+                               people.get(da.get("individual_id")) or {}, lists)
         except Exception as exc:  # sample data must not fail the upgrade; the next run retries
             outcome = "left for the next run" if isinstance(exc, OutOfTime) or time_left() <= 0 else "failed"
             log(f"{da.get('da_id')}: {outcome if outcome == 'failed' else 'out of time'}, "
@@ -651,7 +687,8 @@ def main() -> int:
     return 0
 
 
-def load_one(client, approvers: list, approve_timeout: int, index: dict, id_map: dict, da: dict, person: dict) -> str:
+def load_one(client, approvers: list, approve_timeout: int, index: dict, id_map: dict, da: dict, person: dict,
+             lists: dict | None = None) -> str:
     """Enter (or finish) one sample DA and approve it: 'approved', 'skipped' or 'failed'."""
     name = da.get("da_id")
     geo = location(index, id_map, da.get("geo_pcode") or "")
@@ -665,7 +702,7 @@ def load_one(client, approvers: list, approve_timeout: int, index: dict, id_map:
         log(f"{name}: submission {waiting} waits for approval; approving it")
         submission_id = waiting
     else:
-        outcome, detail = submit(client, sections_for(da, person), geo, draft)
+        outcome, detail = submit(client, sections_for(da, person, lists), geo, draft)
         log(f"{name}: {outcome}{' (draft completed)' if draft and outcome == 'submitted' else ''} {detail}")
         if outcome != "submitted":
             return "skipped" if outcome in ("skipped", "pending") else "failed"

@@ -45,6 +45,7 @@ from ... import contact_uniqueness
 from ...geo_codes import GEO_NAME_KEYS, geo_codes
 from . import location_depth, salutation_gender
 from .change_target import change_target
+from .choice_check import move_renamed_codes, move_renamed_codes_when_applied
 from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
 from .required_fields import condition_fields, describe, hidden_fields, is_blank, load_sections, problems
@@ -205,6 +206,8 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             self._validate_required(record, sections, context)
             await self._location_reaches_new_designation(record, sections)
             await self._validate_reports_to(record)
+            # A renamed Master Data code (GENDER MALE -> Male) is stored as the list has it (choice_check.py).
+            await move_renamed_codes(record, sections)
             await self._validate_salutation_and_gender(record, sections)
             await self._check_fayda_unique(record)
             await self._check_contacts_unique(record)
@@ -551,8 +554,10 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
         """One email and one phone number per person (contact_uniqueness),
         asked again when the change is applied: the value was free when the
         change request was made, and someone may have taken it while the
-        request waited for its approvers."""
+        request waited for its approvers. A renamed Master Data code (GENDER
+        MALE -> Male) is applied as the list has it (choice_check.py)."""
         await super().pre_approve(change_request, session)
+        await move_renamed_codes_when_applied(change_request, session, lambda: load_sections(STAFF_REGISTER_ID))
         message = await contact_uniqueness.taken_by_change_request(change_request, session)
         if message:
             validation_error("Cannot apply this change. " + message)

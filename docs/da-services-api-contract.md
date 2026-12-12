@@ -102,12 +102,12 @@ what is seeded today, read them live from Master Data
 
 | Field | Required | Format / values |
 |---|---|---|
-| `salutation` | No | `PREFIX` list: `MR`, `MRS`, `MISS`, `MS`, `DR`. Must go with `gender`: `MR` with `MALE`; `MRS`, `MS`, `MISS` with `FEMALE`; `DR` or none with any gender (so `OTHER` or `UNKNOWN` takes `DR` or none) |
+| `salutation` | No | `PREFIX` list: `MR`, `MRS`, `MISS`, `MS`, `DR`. Must go with `gender`: `MR` with `Male`; `MRS`, `MS`, `MISS` with `Female`; `DR` or none with any gender (so `OTHER` or `UNKNOWN` takes `DR` or none) |
 | `first_name` | **Yes** | Name. Letters (Latin or Ethiopic), spaces, `-`, `'`; max 100 |
 | `father_name` | **Yes** | Father's name. Same format; max 100 |
 | `grandfather_name` | No | Grandfather's name. Same format; max 100 |
 | `fayda_id` | **Yes** | Fayda FAN, 16 digits (spaces / dashes are removed). One DA per Fayda ID (also enforced by a unique index on active registered DAs) |
-| `gender` | Yes* | `GENDER` list: `MALE`, `FEMALE`, `OTHER`, `UNKNOWN` |
+| `gender` | Yes* | `GENDER` list: `Male`, `Female`, `OTHER`, `UNKNOWN` (the Gen1 codes since openg2p-data PR #94; the old `MALE` and `FEMALE` are still accepted and stored as `Male` and `Female`) |
 | `marital_status` | No | `DA_MARITAL_STATUS` list: `SINGLE`, `MARRIED`, `WIDOWED`, `DIVORCED`, `SEPARATED`. There is no `UNKNOWN`: leave it out when not known. |
 | `birth_month_ec` | Yes* | 1–13 (Ethiopian calendar) |
 | `birth_year_ec` | Yes* | 4-digit EC year, not in the future |
