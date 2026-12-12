@@ -165,11 +165,12 @@ class JoinedAfterBirthTests(unittest.TestCase):
                     {"internal_record_id": "rec-1", "birth_month_ec": 4, "birth_year_ec": 2010}))
             self.assertNotIn("birth_date", read.await_args.args[1])
 
-    def test_the_form_pickers_bound_each_other(self):
+    def test_the_form_pickers_do_not_bound_each_other(self):
         from test_staff_register import IDENTITY, SERVICE, widget
 
-        self.assertEqual(widget(SERVICE, "joined_date")["widget-data-options"]["minDateField"], f"{REG}.birth_date")
-        self.assertEqual(widget(IDENTITY, "birth_date")["widget-data-options"]["maxDateField"], f"{REG}.joined_date")
+        # No picker bound by the other field: it crashed the record page when the stored dates break it.
+        self.assertNotIn("minDateField", widget(SERVICE, "joined_date")["widget-data-options"])
+        self.assertNotIn("maxDateField", widget(IDENTITY, "birth_date")["widget-data-options"])
 
 
 class RequiredTests(unittest.TestCase):

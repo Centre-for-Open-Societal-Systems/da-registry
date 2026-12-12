@@ -129,6 +129,11 @@ the git log and the pull requests.
 
 ### Fixed
 
+- A DA or Staff record whose stored joining date is before its date of birth could not be opened ("Something went
+  wrong", React error #185): the two date pickers bound each other, and the platform's date widget set each other's
+  error forever. The pickers no longer bound each other (87_joining_after_birth.sql takes the bounds off; the Staff
+  form has none). The API still refuses a joining date on or before the date of birth on every save (DA-598).
+
 - The log line the import enricher writes for each file row and each DA Services record no longer carries the Fayda
   ID. It names the Kebele and, for DA Services, the record's `reference_id`.
 - DA-600: a family member's name takes up to 100 characters (was 300), on the form and in the API.
