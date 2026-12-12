@@ -895,8 +895,7 @@ $staff${
         ],
         "maxDate": "today",
         "minDate": "1927-09-12",
-        "maxDateField": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.joined_date",
-        "maxDateMessage": "Enter a date of birth before the joining date.",
+        "maxDateMessage": "Enter a date of birth that has passed.",
         "minDateMessage": "Enter a date of birth in 1920 of the Ethiopian calendar or later."
        }
       }
@@ -1094,9 +1093,7 @@ $staff${
        },
        "widget-data-options": {
         "maxDate": "today",
-        "maxDateMessage": "Enter a joining date that has passed.",
-        "minDateField": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.birth_date",
-        "minDateMessage": "Enter a joining date after the date of birth."
+        "maxDateMessage": "Enter a joining date that has passed."
        }
       }
      ],

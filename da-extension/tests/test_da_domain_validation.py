@@ -199,16 +199,25 @@ class TestJoinedAfterBirthOnSave(unittest.TestCase):
 
 
 class TestJoinedAfterBirthOnTheForm(unittest.TestCase):
-    """The two pickers bound each other (zz-oan/87_joining_after_birth.sql)."""
+    """The pickers do not bound each other (zz-oan/87_joining_after_birth.sql): with a stored
+    joining date before the date of birth the platform's date widgets set each other's error
+    forever and the record page crashed. The API keeps the rule."""
 
-    def test_the_bounds_name_the_other_field(self):
+    def test_the_bounds_are_taken_off(self):
         from pathlib import Path
 
         folder = Path(__file__).resolve().parents[1] / "src/openg2p_registry_da_extension/meta_data/zz-oan"
         sql = (folder / "87_joining_after_birth.sql").read_text()
-        self.assertIn("'minDateField', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90.birth_date'", sql)
-        self.assertIn("'maxDateField', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90.joined_date'", sql)
+        self.assertIn("- 'minDateField' - 'minDateMessage'", sql)
+        self.assertIn("- 'maxDateField'", sql)
+        self.assertIn("'Enter a date of birth that has passed.'", sql)
+        self.assertNotIn("jsonb_build_object(\n          'minDateField'", sql)
         self.assertIn("'da_identity_section_01', 'da_service_section_02'", sql)
+        self.assertIn("RAISE EXCEPTION 'A DA date picker is still bound by another field'", sql)
+        for other in folder.parent.rglob("*.sql"):
+            if other.name != "87_joining_after_birth.sql":
+                self.assertNotIn("minDateField", other.read_text(), other.name)
+                self.assertNotIn("maxDateField", other.read_text(), other.name)
         # After the date of birth picker and Position and reporting, which build the two widgets.
         names = sorted(p.name for p in folder.glob("*.sql"))
         self.assertLess(names.index("50_birth_date_picker.sql"), names.index("87_joining_after_birth.sql"))
