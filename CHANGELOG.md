@@ -76,6 +76,8 @@ the git log and the pull requests.
 
 ### Changed
 
+- The Work location no longer shows a Country box (DA-607): Ethiopia, the one country, is chosen for the user and the
+  boxes start at the Region. The stored location still begins with the country. DA and Staff forms.
 - The DA form has one section "Designation, location and reporting" (`da_service_section_02`, after the contact
   details, before Education): the designation, the Work location and "Reports to", one under the other. The Work
   location section (`da_location_section_03`) is removed, so a change of designation and the location it needs go in
@@ -116,6 +118,26 @@ the git log and the pull requests.
 
 - The log line the import enricher writes for each file row and each DA Services record no longer carries the Fayda
   ID. It names the Kebele and, for DA Services, the record's `reference_id`.
+- DA-600: a family member's name takes up to 100 characters (was 300), on the form and in the API.
+- DA-599: the Name, Father's name and Grandfather's name boxes stop at 100 characters, the limit the API already
+  applied, for DA and Staff. The API message now says what to do: `Name: use 100 characters or fewer (this one has
+  101).`
+- DA-593: the salutation and the gender must match, for DA and Staff: Mr with Male; Mrs, Ms and Miss with Female; Dr
+  or no salutation with any gender, so a gender other than Male or Female takes Dr or none
+  (`oan-gender-for-salutation` on the salutation widget, `97d_salutation_and_gender.sql`). Codes are compared without
+  regard to case. Checked on save, change request (against the stored value of the other field), file import and DA
+  Services push; the form shows the API's message when the section is saved. A record saved before is checked only
+  when its salutation or gender changes.
+- DA-602: a Spouse (`REL_SPOUSE`) among the family members / dependents only while the DA is Married, and a DA with a
+  Spouse stays Married (`oan-marital-status-for` on the relationship column, `90_dependents.sql`). Checked on a form
+  save of either section, on submit, and on a change request of the list or of the marital status. A DA saved before
+  with a Spouse and another status is not blocked from other changes. File import and the DA Services push carry no
+  dependents.
+- DA-612: rejecting a submission or a change request needs a remark. In the staff UI Reject stays off until the
+  message box has text, and the message after a rejection says "Rejection submitted" (new translation
+  `toast_rejection_submitted`), not "Approval decision submitted successfully" (overrides of `ApprovalCard.tsx` and
+  `useSubmitApprovalDecision.ts`). The staff API refuses a reject decision without a comment
+  (`/awe/submit_task_decision`). A decision made in the AWE portal itself is not checked. Needs a new staff UI image.
 
 ### Known issues
 

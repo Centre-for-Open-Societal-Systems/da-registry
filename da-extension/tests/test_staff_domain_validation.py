@@ -93,7 +93,7 @@ class FormatTests(unittest.TestCase):
     def test_rejections_name_the_field(self):
         cases = [
             ({"first_name": "Abc123"}, "Name: use letters"),
-            ({"middle_name": "x" * 101}, "Father's name: too long. Enter 100 characters or fewer."),
+            ({"middle_name": "x" * 101}, "Father's name: use 100 characters or fewer (this one has 101)."),
             ({"foundational_id": "12345"}, "Fayda ID (FAN): enter exactly 16 digits."),
             ({"foundational_id": "556556221254"}, "Fayda ID (FAN): enter exactly 16 digits."),
             ({"foundational_id": "32345678901400012"}, "Fayda ID (FAN): enter exactly 16 digits."),
@@ -272,7 +272,7 @@ class StandsOnItsOwnTests(unittest.TestCase):
 
     def test_a_changed_staff_rule_does_not_reach_da(self):
         with mock.patch.object(staff, "NAME_MAX_LENGTH", 5):
-            refused(self, {"first_name": "Abebebebe"}, "Name: too long. Enter 5 characters or fewer.")
+            refused(self, {"first_name": "Abebebebe"}, "Name: use 5 characters or fewer (this one has 9).")
             record = {"first_name": "Abebebebe"}
             G2PRegisterDomainServiceDA._validate_names(record)
         self.assertEqual(record["first_name"], "Abebebebe")

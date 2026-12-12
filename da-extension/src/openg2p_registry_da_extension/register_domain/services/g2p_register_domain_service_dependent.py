@@ -5,6 +5,13 @@ member's name, the relationship to the DA and, optionally, the date of birth.
 
 A DA has at most one row of each relationship listed under
 oan-once-per-record on the relationship column (Father, Mother; DA-603).
+
+A relationship listed under oan-marital-status-for on the same column is
+allowed only while the DA has one of the marital statuses it names (a Spouse
+while Married; DA-602). Here a change request is checked against the DA's
+saved marital status; the DA domain service refuses a change of the marital
+status while such a row is saved, and the intake guard checks a form save and
+submit (required_fields_mixin.py), which know the submission.
 """
 
 import logging
@@ -24,10 +31,14 @@ _SKIP_ACTIONS = {"DELETE", "NO_CHANGE"}
 # Relationships a DA has at most once (Father, Mother): the codes the section
 # metadata lists under this key on the relationship column (90_dependents.sql).
 ONCE_KEY = "oan-once-per-record"
+# {relationship: [marital statuses]}: the codes the section metadata lists under
+# this key on the relationship column (90_dependents.sql). Compared without regard to case.
+MARITAL_KEY = "oan-marital-status-for"
 _STORED_SQL = (
     'SELECT "internal_record_id"::text, "relationship" FROM "public"."g2p_register_dependents" '
     """WHERE "link_internal_record_id"::text = :da AND "record_status" = 'ACTIVE'"""
 )
+_MARITAL_SQL = 'SELECT "marital_status" FROM "public"."g2p_register_das" WHERE "internal_record_id"::text = :da'
 
 
 def _is_blank(value) -> bool:
@@ -42,8 +53,11 @@ def _check(record: dict) -> None:
     name = record.get("member_name")
     if isinstance(name, str):
         record["member_name"] = " ".join(name.split())
-        if len(record["member_name"]) > NAME_MAX_LENGTH * 3:
-            validation_error("Family member name: the name is too long. Shorten it.")
+        if len(record["member_name"]) > NAME_MAX_LENGTH:
+            validation_error(
+                f"Family member name: use {NAME_MAX_LENGTH} characters or fewer "
+                f"(this one has {len(record['member_name'])})."
+            )
     born = parse_date(record.get("date_of_birth"))
     if born is not None and born > date.today():
         validation_error("Date of birth: the date is in the future. Enter today or an earlier date.")
@@ -95,6 +109,77 @@ def check_once(before: list, after: list, once: set[str]) -> None:
             )
 
 
+def marital_rule(sections) -> dict[str, list[str]]:
+    """{relationship: [marital statuses]} from the list sections; empty when the form states none."""
+    from .required_fields import _walk
+
+    for _name, schema, is_list in sections or []:
+        if not is_list:
+            continue
+        for widget in _walk(schema):
+            rule = widget.get(MARITAL_KEY)
+            if widget.get("column-key") == "relationship" and isinstance(rule, dict):
+                return {str(code): [str(s) for s in (statuses or [])] for code, statuses in rule.items()}
+    return {}
+
+
+def _key(value) -> str:
+    return "" if value is None else str(value).strip().casefold()
+
+
+def _label(code) -> str:
+    return str(code).strip().removeprefix("REL_").replace("_", " ").capitalize()
+
+
+def _either(codes: list[str]) -> str:
+    labels = [_label(code) for code in codes]
+    return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " or " + labels[-1]
+
+
+def _count(values, code: str) -> int:
+    return sum(1 for value in values if _key(value) == _key(code))
+
+
+def relationship_problem(before: list, after: list, marital_status, rule: dict) -> str | None:
+    """Why the list `after` cannot be saved with this marital status, or None.
+    Only a change that adds such a row is refused (`before` is the list as it
+    was), so a DA saved with one before the rule is not locked."""
+    for code, statuses in rule.items():
+        if _key(marital_status) in {_key(s) for s in statuses}:
+            continue
+        n = _count(after, code)
+        if n and n > _count(before, code):
+            now = f"it is {_label(marital_status)}" if _key(marital_status) else "it is not filled in"
+            return (
+                f"Family members / dependents: a {_label(code)} can be added only when the marital status is "
+                f"{_either(statuses)} ({now}). Set the marital status in the personal details first, "
+                "or choose another relationship."
+            )
+    return None
+
+
+def marital_status_problem(marital_status, relationships: list, rule: dict) -> str | None:
+    """Why the DA cannot have this marital status with these family member
+    rows, or None."""
+    for code, statuses in rule.items():
+        if _count(relationships, code) and _key(marital_status) not in {_key(s) for s in statuses}:
+            return (
+                f"Marital status: the family members / dependents list has a {_label(code)}, so the marital "
+                f"status must be {_either(statuses)}. Remove the {_label(code)} from the list first."
+            )
+    return None
+
+
+async def _stored_marital_status(da_id: str):
+    """The marital status saved on the DA's register record; None without one."""
+    from openg2p_fastapi_common.context import dbengine
+    from sqlalchemy import text
+
+    async with dbengine.get().connect() as conn:
+        row = (await conn.execute(text(_MARITAL_SQL), {"da": da_id})).first()
+    return row[0] if row else None
+
+
 async def _stored_relationships(da_id: str) -> dict:
     """{row id: relationship} of the DA's active family member rows."""
     from openg2p_fastapi_common.context import dbengine
@@ -115,14 +200,21 @@ class G2PRegisterDomainServiceDependent(G2PRegisterDomainService):
             return
         from .required_fields import DA_REGISTER_ID, load_sections
 
-        once = once_codes([s for s in await load_sections(DA_REGISTER_ID) if s[2]])
-        if not once:
+        sections = [s for s in await load_sections(DA_REGISTER_ID) if s[2]]
+        once, marital = once_codes(sections), marital_rule(sections)
+        if not once and not marital:
             return
         target = change_target.get()
         if target:
             # A change request carries only the rows that change; compare with the DA's saved rows.
             stored = await _stored_relationships(target)
-            check_once(list(stored.values()), after_change(stored, records, change_deleted.get()), once)
+            before, after = list(stored.values()), after_change(stored, records, change_deleted.get())
+            check_once(before, after, once)
+            if marital and relationship_problem(before, after, None, marital):
+                # A row that needs a marital status is added: read the DA's.
+                message = relationship_problem(before, after, await _stored_marital_status(target), marital)
+                if message:
+                    validation_error(message)
         else:
             # A form save sends the whole list (saved rows left out are deleted), and a submit
             # checks the saved rows. A row that does not carry its relationship is not counted

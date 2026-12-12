@@ -43,7 +43,7 @@ from sqlalchemy import text
 
 from ... import contact_uniqueness
 from ...geo_codes import GEO_NAME_KEYS, geo_codes
-from . import location_depth
+from . import location_depth, salutation_gender
 from .change_target import change_target
 from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_before_birth, parse_date, validation_error
 from .ethiopian_calendar import gregorian_to_ethiopic
@@ -205,6 +205,7 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             self._validate_required(record, sections, context)
             await self._location_reaches_new_designation(record, sections)
             await self._validate_reports_to(record)
+            await self._validate_salutation_and_gender(record, sections)
             await self._check_fayda_unique(record)
             await self._check_contacts_unique(record)
             self._flatten_location(record)
@@ -239,7 +240,7 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
             if not text:
                 continue
             if len(text) > NAME_MAX_LENGTH:
-                validation_error(f"{label}: too long. Enter {NAME_MAX_LENGTH} characters or fewer.")
+                validation_error(f"{label}: use {NAME_MAX_LENGTH} characters or fewer (this one has {len(text)}).")
             if not NAME_PATTERN.match(text):
                 validation_error(f"{label}: use letters (Latin or Ethiopic), spaces, hyphens and apostrophes only.")
             record[field] = text
@@ -400,6 +401,18 @@ class G2PRegisterDomainServiceStaff(G2PRegisterDomainService):
         message = fayda_duplicate_message(str(fayda_id), registered, other)
         if message:
             validation_error(message)
+
+    @staticmethod
+    async def _validate_salutation_and_gender(record: dict, sections: list) -> None:
+        """The salutation goes with the gender (salutation_gender.py). A save or
+        change request may carry one of them; the other is read from the
+        stored record."""
+        target = change_target.get() or str(record.get("internal_record_id") or "")
+
+        async def read(fields: list[str]) -> dict:
+            return await stored_values(target, fields) if target else {}
+
+        await salutation_gender.check(record, sections, read)
 
     @staticmethod
     async def _validate_joined_after_birth(record: dict) -> None:
