@@ -8,6 +8,11 @@ the git log and the pull requests.
 
 ### Added
 
+- A production release from `main`: `ci/deploy/oan-chart-prod.json` pins the staging rc ATI runs (`1.0.1-staging.1`)
+  with ATI's values from oan-helm `environments/ati`, and a new operator job (`Jenkinsfile.operator`, on `main` only)
+  with the actions `prod-dry-run` and `prod-deploy` deploys it to ATI (`ci/pipelines/prod.groovy`,
+  `ci/deploy/deploy-prod.sh`): `--atomic`, a database backup reference required, and only from the pinned version or
+  one listed in `upgradeFrom`. Rollback runbook: `docs/prod-rollback.md`. Guard: `test/test_prod_pin.py`.
 - A second register, **Staff** (staff of the Ministry of Agriculture and the bureaus), beside the DA register and
   apart from it: its own tables, form, rules, list and file import, and a Staff ID (`STAFF-` and 10 digits). The form
   asks for the Department and the Designation, from two new Master Data lists (`STAFF_DEPARTMENT`, `STAFF_POSITION`).
