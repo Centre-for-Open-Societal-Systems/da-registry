@@ -168,10 +168,10 @@ Approval. Registering a staff member, on the form or from a file, goes through
 the same two stages as a development agent (`registry.intake_form.da`). A change
 to a staff member is approved too, under the Staff register's own policy
 `registry.change_request.staff` (`awe_meta_data/50_staff_change_request.sql`):
-two stages, each with its own approver (`alex.carter`, then `nina.patel`), so no one
-person carries a change through; `admin` is on neither stage. These are the
-platform's example users: an environment's approvers are set in the AWE admin
-portal, and the seed adds its two only to a stage that has none. A change to a
+two stages (`alex.carter`, then `nina.patel`, plus `admin` on both), as for a
+registration. These are the platform's example users: an environment's approvers
+are set in the AWE admin portal, and the seed adds the two named users only to a
+stage that has none. A change to a
 development agent is still applied without an approval in the registry, because
 DA Services approves it first.
 
