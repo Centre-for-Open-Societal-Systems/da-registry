@@ -13,6 +13,9 @@ import tarfile
 import urllib.request
 
 PROFILE = Path(__file__).with_name("oan-chart.json")
+# Prod (ATI's oan-cluster) deploys only a staging-channel rc that UAT ran, with ATI's values from oan-helm environments/ati.
+PROD_PROFILE = Path(__file__).with_name("oan-chart-prod.json")
+OAN_HELM = "https://raw.githubusercontent.com/Centre-for-Open-Societal-Systems/oan-helm/"
 CENTRAL_CACHE = Path(__file__).resolve().parents[2] / ".central-charts"
 
 
@@ -37,7 +40,7 @@ def profiles():
     return json.loads(PROFILE.read_text(encoding="utf-8"))
 
 def validate_pin(pin):
-    if not re.fullmatch(r"https://raw\.githubusercontent\.com/Centre-for-Open-Societal-Systems/oan-helm/[0-9a-f]{40}/repository/",pin["repository"]):
+    if not re.fullmatch(r"https://raw\.githubusercontent\.com/Centre-for-Open-Societal-Systems/oan-helm/[0-9a-f]{40}/repository/(?:staging/)?",pin["repository"]):
         raise ValueError("Central chart URL must pin an immutable COSS oan-helm commit")
     if set(pin["repository"].split("/oan-helm/")[1].split("/")[0]) == {"0"} or set(pin["sha256"]) == {"0"}:
         raise ValueError("Central chart pin is still a placeholder: fill in the release commit and SHA-256 from the oan-helm release")
@@ -171,13 +174,132 @@ def fetch_values(pin, destination):
     target.write_bytes(data)
     return target.resolve()
 
+# A chart of oan-helm's staging channel: <version>-staging.<n> (ATI runs 1.0.1-staging.1), or <version>-rc.<n>, the
+# line staging published before (DA's 1.0.0-rc.<n>). Both are what UAT ran; develop builds are not.
+PROD_VERSION = r"\d+\.\d+\.\d+-(?:staging|rc)\.\d+"
+
+
+def prod_values_files(pin):
+    """ATI's values files in the order Helm applies them (domain, web addresses, the release's own), each with the
+    sha256 it must have, all read at one pinned oan-helm commit: a change in oan-helm reaches prod only through a new pin."""
+    values = pin.get("values") or {}
+    commit, files = values.get("commit") or "", values.get("files") or []
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not files:
+        raise ValueError("Prod values are not pinned (commit and files required)")
+    result = []
+    for entry in files:
+        path, digest = entry.get("path") or "", entry.get("sha256") or ""
+        if not (re.fullmatch(r"environments/ati/values/[a-z-]+(?:/[a-z-]+)?\.yaml", path)
+                and re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise ValueError("Prod values are not pinned (environments/ati path and sha256 required)")
+        result.append((OAN_HELM + commit + "/" + path, digest))
+    return result
+
+
+def prod_hosts_check(pin):
+    """oan-helm's own web address check (every host <name>-oan.<domain>), from the same commit as the values."""
+    values = pin.get("values") or {}
+    check = values.get("hostsCheck") or {}
+    if check.get("path") != "environments/ati/install/hosts-check.sh" or not re.fullmatch(r"[0-9a-f]{64}", check.get("sha256") or ""):
+        raise ValueError("Prod hosts check is not pinned (path and sha256 required)")
+    return OAN_HELM + values["commit"] + "/" + check["path"], check["sha256"]
+
+
+def validate_prod(pin):
+    """The prod pin: an rc of oan-helm's staging channel, ATI's values and cluster, and the releases it may upgrade."""
+    validate_pin(pin)
+    if not pin["repository"].endswith("/repository/staging/"):
+        raise ValueError("Prod must pin a chart of oan-helm's staging channel (repository/staging/)")
+    if not re.fullmatch(PROD_VERSION, pin["version"]):
+        raise ValueError("Prod must pin a staging rc (<version>-staging.<n> or <version>-rc.<n>), the chart UAT ran")
+    if (pin.get("environment"), pin.get("namespace"), pin.get("release")) != ("prod", "da-registry", "da-registry"):
+        raise ValueError("Prod pin must name environment prod, namespace da-registry and release da-registry")
+    if pin.get("promotionReady") is not True:
+        raise ValueError("Prod pin must be promotion ready")
+    if not re.fullmatch(r"[0-9a-f]{40}", pin.get("sourceCommit") or ""):
+        raise ValueError("Prod pin must record the chart's source commit")
+    previous = pin.get("upgradeFrom")
+    if not isinstance(previous, list) or any(not isinstance(v, str) or not re.fullmatch(PROD_VERSION, v) for v in previous) \
+            or pin["version"] in previous:
+        raise ValueError("upgradeFrom must list the staging rcs prod may run before this pin, other than the pin itself")
+    cluster = pin.get("cluster") or {}
+    servers = cluster.get("apiServers")
+    if not cluster.get("kubeconfigCredential") or not isinstance(servers, list) or not servers \
+            or any(not isinstance(s, str) or not s.startswith("https://") for s in servers):
+        raise ValueError("Prod pin must name its kubeconfig credential and API servers")
+    prod_values_files(pin)
+    prod_hosts_check(pin)
+    return pin
+
+
+def prod_profile():
+    return validate_prod(json.loads(PROD_PROFILE.read_text(encoding="utf-8"))["registry"])
+
+
+def require_current(pin, metadata_text):
+    """Prod moves only between reviewed versions: the pinned one again, or up from one named in upgradeFrom.
+
+    Version order says nothing about age here: staging rcs are numbered by a Jenkins build counter that can restart,
+    and staging published an earlier <version>-rc.<n> line. So the pin names its predecessors instead.
+    metadata_text is `helm get metadata -o json` of the running release.
+    """
+    text = (metadata_text or "").strip()
+    if not text:
+        raise ValueError("Deployment blocked: there is no prod release; the first install is oan-helm "
+                         "environments/ati/install/da.sh")
+    running = json.loads(text)
+    if running.get("chart") != pin["name"]:
+        raise ValueError("Deployment blocked: the release runs chart %r, the pin names %r" % (running.get("chart"), pin["name"]))
+    version = running.get("version")
+    if version == pin["version"]:
+        return "prod runs the pinned %s %s: redeploy" % (pin["name"], version)
+    if version in pin["upgradeFrom"]:
+        return "prod runs %s, listed in upgradeFrom: upgrade to %s" % (version, pin["version"])
+    raise ValueError("Deployment blocked: prod runs %s %s, which is neither the pinned %s nor in its upgradeFrom %s. "
+                     "Pin the chart prod runs, or add it to upgradeFrom after reviewing the change between them."
+                     % (pin["name"], version, pin["version"], pin["upgradeFrom"]))
+
+
+def check_cluster(pin, kubeconfig_text, credential):
+    """The kubeconfig is the prod credential and reaches only ATI's API server."""
+    cluster = pin["cluster"]
+    if credential != cluster["kubeconfigCredential"]:
+        raise ValueError("Kubernetes credential belongs to another environment")
+    config = yaml_document(kubeconfig_text) or {}
+    clusters = config.get("clusters") or []
+    if len(clusters) != 1 or (clusters[0].get("cluster") or {}).get("server") not in cluster["apiServers"]:
+        raise ValueError("Kubernetes server does not match prod")
+    return "kubeconfig points at prod only"
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action",choices=("url","verify","fetch","values","prefetch","require-deployable","is-deployable","platform","version","release","namespace"))
-    parser.add_argument("role",choices=("registry",))
+    parser.add_argument("action",choices=("url","verify","fetch","values","prefetch","require-deployable","is-deployable","platform","version","release","namespace",
+                                          "values-files","hosts-check","require-current","check-cluster"))
+    parser.add_argument("role",choices=("registry","prod"))
     parser.add_argument("argument",nargs="?")
+    parser.add_argument("--credential")
     args = parser.parse_args()
-    pin = validate_pin(profiles()[args.role])
+    if args.role == "prod":
+        pin = prod_profile()
+        if args.action == "values-files":
+            for item in prod_values_files(pin): print(*item)
+            return
+        if args.action == "hosts-check":
+            print(*prod_hosts_check(pin))
+            return
+        if args.action == "require-current":
+            print(require_current(pin, Path(args.argument).read_text(encoding="utf-8")))
+            return
+        if args.action == "check-cluster":
+            print(check_cluster(pin, Path(args.argument).read_text(encoding="utf-8"), args.credential))
+            return
+        if args.action in ("values", "prefetch"):
+            raise ValueError("prod values come from values-files")
+    elif args.action in ("values-files", "hosts-check", "require-current", "check-cluster"):
+        raise ValueError(args.action + " is a prod action")
+    else:
+        pin = validate_pin(profiles()[args.role])
     if args.action=="url": print(url(pin))
     elif args.action=="verify": verify(args.argument,pin); print("PASS: central chart checksum, identity and native platform")
     elif args.action=="fetch": print(fetch(pin,args.argument))

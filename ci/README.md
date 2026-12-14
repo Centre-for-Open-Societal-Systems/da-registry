@@ -9,6 +9,7 @@ in [deploy/README.md](deploy/README.md).
 | --- | --- | --- |
 | GitHub Actions, [`checks.yml`](../.github/workflows/checks.yml) | every push and pull request | `contracts`: `ci/validate.sh`, then the DA extension tests (`da-extension/tests`) in the staff-api image built from `docker/staff-api/Dockerfile`, with a coverage report. `chart`: Helm dependency build, lint and render of `helm/openg2p-da-registry`. |
 | Jenkins, [`Jenkinsfile`](../Jenkinsfile) | one multibranch job | `staging` branch: [`pipelines/staging.groovy`](pipelines/staging.groovy). Everything else, including pull requests: [`pipelines/dev.groovy`](pipelines/dev.groovy). |
+| Jenkins, [`Jenkinsfile.operator`](../Jenkinsfile.operator) | started by hand only, on `main`, after approval by `admin` | Operator actions `prod-dry-run`, `prod-deploy` ([`pipelines/operator.groovy`](pipelines/operator.groovy), [`pipelines/prod.groovy`](pipelines/prod.groovy), [`deploy/deploy-prod.sh`](deploy/deploy-prod.sh)). |
 
 `dev.groovy` checks the chart pin (`test/test_oan_chart.py` in the platform image) and runs `validate.sh` in
 `python:3.11.14-slim` (stage `Check deploy script`) before it builds and pushes the six images. Only `develop` goes on
@@ -78,7 +79,7 @@ enforce no minimum. A minimum is to be agreed. The baseline on 2026-11-25, on pl
 
 | Folder | Contents |
 | --- | --- |
-| `pipelines/` | The Jenkins pipelines the `Jenkinsfile` loads |
+| `pipelines/` | The Jenkins pipelines the `Jenkinsfile`s load, including `operator.groovy` and `prod.groovy` (operator job on `main`) |
 | `deploy/` | Chart packaging and publication, the pinned central chart, the green-checks gate |
 | `deploy-dev.sh` | The New Dev deploy, with rollback on failure |
 | `image_names.py`, `ecr_repository.py` | Image names and ECR repository settings |
