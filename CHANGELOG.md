@@ -13,8 +13,8 @@ the git log and the pull requests.
   asks for the Department and the Designation, from two new Master Data lists (`STAFF_DEPARTMENT`, `STAFF_POSITION`).
   Needs, before it is used on a cluster: those two lists in the cluster's Master Data (they are in openg2p-data since
   its PR #92). See "The Staff register" in the README.
-- A change to a staff member is approved in two stages (`registry.change_request.staff`) by two different people
-  (`alex.carter`, then `nina.patel`; `admin` is on neither stage). The seed adds these two only to a stage that has no
+- A change to a staff member is approved in two stages (`registry.change_request.staff`) (`alex.carter`, then
+  `nina.patel`, plus `admin` on both, as for a registration). The seed adds the two named users only to a stage that has no
   approver, so an environment's own approvers are kept. A change to a development agent is applied without an
   approval, as before.
 - One staff member per Fayda ID, checked on every save, with a unique index on the active records. The refusal names the
