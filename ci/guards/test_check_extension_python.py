@@ -79,6 +79,24 @@ class ExtensionPythonGuardTests(unittest.TestCase):
                 result = self.check(b"x = 1\n", b"x = 1\ny = 2\n", path=path)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_pr_behind_base(self):
+        self.commit(SOURCE, b"x = 1\ny = 2\n")
+        self.git("checkout", "-qb", "topic")
+        head = self.commit("README.md", b"# PR change\n")
+        self.git("checkout", "-q", "-")
+        base = self.commit(SOURCE, b"x = 1\n")
+
+        result = subprocess.run(
+            [sys.executable, str(GUARD), base, head],
+            cwd=self.repo,
+            env=dict(os.environ, PR_LABELS="[]"),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+
     def test_label_override(self):
         result = self.check(b"x = 1\n", b"x = 1\ny = 2\n", labels=("python-justified",))
         self.assertEqual(result.returncode, 0, result.stderr)

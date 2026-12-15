@@ -36,13 +36,14 @@ def main():
         print("Extension Python check waived by the python-justified label.")
         return 0
 
+    base = git("merge-base", args.base, args.head).decode().strip()
     changes = git(
         "diff",
         "--name-status",
         "-z",
         "--no-renames",
         "--diff-filter=AMT",
-        args.base,
+        base,
         args.head,
         "--",
     ).split(b"\0")
@@ -52,7 +53,7 @@ def main():
         if not is_extension_python(path):
             continue
         added = status == b"A"
-        before = 0 if added else line_count(args.base, path)
+        before = 0 if added else line_count(base, path)
         after = line_count(args.head, path)
         if added or after > before:
             print(f"{path!r}: {before} -> {after} lines ({'added' if added else 'grown'})")
