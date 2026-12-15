@@ -56,6 +56,12 @@ class TestEnricher(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.enrich = module.DAImportFileEnricherService().enrich
 
+    def test_a_joining_date_not_after_the_birth_is_refused(self):
+        # DA-598. The row has only the month and year of birth: compared by Ethiopian month.
+        with self.assertRaisesRegex(ValueError, "Joining date: the date is on or before the date of birth"):
+            self.enrich({**ROW, "Joining Date": "1992-12-20"}, session=None)  # 11 Tahsas 1985, the month of birth
+        self.assertEqual(self.enrich({**ROW, "Joining Date": "1993-01-09"}, session=None)["joined_date"], "1993-01-09")
+
     def test_row_becomes_da_fields(self):
         out = self.enrich(dict(ROW), session=None)
         self.assertEqual(out["prefix"], "MR")

@@ -9,9 +9,14 @@ is listed here; a value added to the openg2p-data pack is accepted on the next
 import without a code change.
 
 A file or a DA Services message may carry the code (DIPLOMA), the display
-("Diploma") or a translated display; matching is case-insensitive. Anything
-else is rejected with the list's display values, so the person fixing the row
-sees what is allowed.
+("Diploma") or a translated display; matching is case-insensitive, and a value
+that is a code of the list exactly is that code. Anything else is rejected with
+the list's display values, so the person fixing the row sees what is allowed.
+
+A code the openg2p-data pack renamed (GENDER MALE -> Male,
+register_domain/codelists.py) is read as its new code: a row or a message that
+still carries MALE is stored as Male. A Master Data that holds both offers the
+new one only; one that has only the old codes still gets them.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from typing import Any
 from openg2p_registry_core.services.g2p_attribute_value_validator import G2PAttributeValueValidator
 
 from . import master_data_api
+from ...register_domain import codelists
 
 _logger = logging.getLogger("da-code-lists")
 
@@ -146,8 +152,12 @@ def resolve_code(field: str, value: str | None, session) -> str | None:
     if not attribute_id:
         return str(value).strip()  # not a coded field in the form metadata
     values = attribute_values(attribute_id)
+    text = str(value).strip()
+    ids = codelists.without_renamed(attribute_id, [k for k in values if not k.startswith("__")])
+    listed = codelists.as_listed(attribute_id, text, ids)
+    if listed in ids:
+        return listed  # a code exactly, or a renamed code as the list has it
     wanted = _norm(value)
-    ids = [k for k in values if not k.startswith("__")]
     for value_id in ids:
         if _norm(value_id) == wanted or _norm(values[value_id]) == wanted:
             return value_id

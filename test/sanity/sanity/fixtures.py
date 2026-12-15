@@ -36,7 +36,7 @@ FARMER_FOUNDATIONAL_ID = "SANITY-UIN-DA-0001"
 FARMER = {
     "first_name": "Sanity",
     "last_name": "Testagent",
-    "gender": "FEMALE",
+    "gender": "Female",
     "birth_month_ec": 1,
     "birth_year_ec": 1982,
     "position": "ADMIN",

@@ -2,7 +2,18 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useWidgetContext } from '@openg2p/registry-widgets';
-import { accepts, acceptedTypes, documentUrl, isSerializedFile, openSerializedFile, serializeFile } from './files';
+import {
+    accepts,
+    acceptedTypes,
+    asList,
+    cleanTitle,
+    documentUrl,
+    fileLabel,
+    isSerializedFile,
+    isStored,
+    openSerializedFile,
+    serializeFile,
+} from './files';
 
 type Config = Record<string, any>;
 
@@ -14,8 +25,6 @@ type Props = {
     isEnabled?: boolean;
 };
 
-type StoredFile = { document_id: string; name?: string };
-
 const LABELS: Record<string, string> = {
     documents_add: 'Add file',
     documents_full: 'Up to {count} files can be attached here. Remove one to add another.',
@@ -25,21 +34,12 @@ const LABELS: Record<string, string> = {
     documents_bad_type: '{name} cannot be attached here. Choose a {types} file.',
     documents_duplicate: '{name} is already attached to this record.',
     documents_not_available: 'The file could not be opened. Try again.',
-};
-
-const isStored = (value: unknown): value is StoredFile =>
-    !!value && typeof value === 'object' && typeof (value as StoredFile).document_id === 'string';
-
-const asList = (value: unknown): unknown[] => {
-    let list = value;
-    if (typeof list === 'string') {
-        try {
-            list = JSON.parse(list);
-        } catch {
-            return [];
-        }
-    }
-    return Array.isArray(list) ? list.filter((item) => isSerializedFile(item) || isStored(item)) : [];
+    documents_name: 'Document name',
+    documents_name_placeholder: 'For example BSc degree certificate',
+    documents_name_required: 'Enter a name for this file.',
+    documents_name_too_long: 'The name can be up to {count} characters.',
+    documents_name_first: 'Enter the document name, then add its file.',
+    documents_name_add: 'Add a name',
 };
 
 /**
@@ -47,29 +47,41 @@ const asList = (value: unknown): unknown[] => {
  * professional record. The widget package's file widget cannot be used in a
  * table, and its section uploader does not cover files in table rows, so the
  * cell holds a list: a new file as the package serializes it (base64), a saved
- * one as {document_id, name}. The register's domain service stores each new
- * file as a document when the row is saved.
+ * one as {document_id, name, title}. The register's domain service stores each
+ * new file as a document when the row is saved.
+ *
+ * Each file has a name ("title", e.g. "BSc degree certificate"). The name is
+ * typed first and "Add file" stays off until it is there, because the
+ * dialog's Save cannot be stopped from inside a cell: a new file never gets
+ * into the list without a name. A saved file's name can be changed here; a
+ * file saved before names were asked for may stay without one.
  *
  * Section metadata (a table column):
  *   widget: "oan-file-list-cell"
- *   oan-file-rules: {accept, maxSize (bytes), maxFiles}
+ *   oan-file-rules: {accept, maxSize (bytes), maxFiles, nameMaxLength}
  */
 export function FileListCellWidget({ config, value, onChange, onBlur, isEnabled = true }: Props) {
     const { t } = useWidgetContext();
     const input = useRef<HTMLInputElement>(null);
     const [message, setMessage] = useState<string | null>(null);
+    // The name of the next file, and names being changed (by list position).
+    const [draft, setDraft] = useState('');
+    const [edits, setEdits] = useState<Record<number, string>>({});
     // The table's popup passes the column without "widget-data-options", so the
     // rules come under their own key; without them nothing was checked here.
     const options = (config['oan-file-rules'] ?? config['widget-data-options'] ?? {}) as {
         accept?: string;
         maxSize?: number;
         maxFiles?: number;
+        nameMaxLength?: number;
     };
     const maxSize = Number(options.maxSize ?? 0);
     const maxFiles = Number(options.maxFiles ?? 3);
+    const nameMax = Number(options.nameMaxLength ?? 100) || 100;
     const enabled = isEnabled && config['widget-readonly'] !== true;
     const files = asList(value);
-    const title = String(config['widget-label'] ?? '');
+    const heading = String(config['widget-label'] ?? '');
+    const idBase = String(config['widget-id'] ?? 'oan-file-list');
 
     const label = useCallback(
         (key: string, params?: Record<string, unknown>) => {
@@ -81,8 +93,14 @@ export function FileListCellWidget({ config, value, onChange, onBlur, isEnabled 
         [t],
     );
 
+    // The file's own name (degree.pdf), which the type and duplicate checks read.
     const nameOf = (file: unknown) =>
         isSerializedFile(file) ? file.name : isStored(file) ? file.name || 'certificate' : '';
+    const titleOf = (file: unknown) =>
+        isSerializedFile(file) || isStored(file) ? (file.title ?? '').trim() : '';
+    // A new file needs a name; so does one that has one. A file saved before
+    // names were asked for may stay without.
+    const needsName = (file: unknown) => isSerializedFile(file) || !!titleOf(file);
 
     const set = (next: unknown[]) => {
         onChange?.(next.length ? next : null);
@@ -91,24 +109,45 @@ export function FileListCellWidget({ config, value, onChange, onBlur, isEnabled 
 
     const add = async (picked: File[]) => {
         setMessage(null);
-        const names = new Set(files.map((file) => nameOf(file).toLowerCase()));
-        const taken: File[] = [];
-        for (const file of picked) {
-            if (!accepts(file, options.accept)) {
-                setMessage(label('documents_bad_type', { name: file.name, types: acceptedTypes(options.accept) }));
-            } else if (maxSize && file.size > maxSize) {
-                setMessage(label('documents_too_large', { size: Math.round(maxSize / 1048576) }));
-            } else if (names.has(file.name.toLowerCase())) {
-                setMessage(label('documents_duplicate', { name: file.name }));
-            } else {
-                names.add(file.name.toLowerCase());
-                taken.push(file);
-            }
+        const file = picked[0];
+        if (!file) return;
+        const name = cleanTitle(draft);
+        if (!name) {
+            setMessage(label('documents_name_first'));
+        } else if (name.length > nameMax) {
+            setMessage(label('documents_name_too_long', { count: nameMax }));
+        } else if (files.length >= maxFiles) {
+            setMessage(label('documents_full', { count: maxFiles }));
+        } else if (!accepts(file, options.accept)) {
+            setMessage(label('documents_bad_type', { name: file.name, types: acceptedTypes(options.accept) }));
+        } else if (maxSize && file.size > maxSize) {
+            setMessage(label('documents_too_large', { size: Math.round(maxSize / 1048576) }));
+        } else if (files.some((f) => nameOf(f).toLowerCase() === file.name.toLowerCase())) {
+            setMessage(label('documents_duplicate', { name: file.name }));
+        } else {
+            set([...files, { ...(await serializeFile(file)), title: name }]);
+            setDraft('');
         }
-        const room = maxFiles - files.length;
-        if (taken.length > room) setMessage(label('documents_full', { count: maxFiles }));
-        const added = await Promise.all(taken.slice(0, Math.max(room, 0)).map(serializeFile));
-        if (added.length) set([...files, ...added]);
+    };
+
+    const rename = (index: number, text: string) => {
+        setEdits((current) => ({ ...current, [index]: text }));
+        const name = cleanTitle(text);
+        if (!name || name.length > nameMax || name === titleOf(files[index])) return;
+        set(files.map((file, i) => (i === index ? { ...(file as object), title: name } : file)));
+    };
+
+    const stopEditing = (index: number) =>
+        setEdits((current) => {
+            const rest = { ...current };
+            delete rest[index];
+            return rest;
+        });
+
+    const remove = (index: number) => {
+        setMessage(null);
+        setEdits({});
+        set(files.filter((_, i) => i !== index));
     };
 
     const view = async (file: unknown) => {
@@ -123,6 +162,8 @@ export function FileListCellWidget({ config, value, onChange, onBlur, isEnabled 
         else setMessage(label('documents_not_available'));
     };
 
+    const full = files.length >= maxFiles;
+
     return (
         <div className="oan-file-list">
             <style>{`
@@ -133,7 +174,17 @@ export function FileListCellWidget({ config, value, onChange, onBlur, isEnabled 
                     display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-size: 13px;
                     border: 1px solid var(--owt-color-border, #d1d5db); border-radius: 8px;
                 }
-                .oan-file-list-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .oan-file-list-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+                .oan-file-list-item-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .oan-file-list-file { font-size: 12px; color: var(--owt-widget-helptext-color, #6b7280); }
+                .oan-file-list input[type='text'] {
+                    width: 100%; min-width: 0; height: 30px; padding: 0 8px; font-size: 14px; box-sizing: border-box;
+                    border: 1px solid var(--owt-color-border, #d1d5db); border-radius: 6px;
+                    background: var(--owt-input-bg, #fff); color: var(--owt-color-text, #111827);
+                }
+                .oan-file-list-name { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+                .oan-file-list-name label { font-size: 13px; color: var(--owt-color-text, #111827); }
+                .oan-file-list-name label span { color: var(--owt-widget-error-color, #dc2626); }
                 .oan-file-list button {
                     height: 30px; padding: 0 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
                     background: var(--owt-btn-secondary-bg, #fff); color: var(--owt-btn-secondary-color, #374151);
@@ -143,34 +194,78 @@ export function FileListCellWidget({ config, value, onChange, onBlur, isEnabled 
                 .oan-file-list-add { border-style: dashed !important; }
                 .oan-file-list-note { font-size: 12px; color: var(--owt-widget-helptext-color, #6b7280); margin-top: 8px; }
                 .oan-file-list-error { font-size: 12px; color: var(--owt-widget-error-color, #dc2626); margin-top: 8px; }
+                .oan-file-list-item .oan-file-list-error { margin-top: 0; }
             `}</style>
-            {title && <div className="oan-file-list-title">{title}</div>}
+            {heading && <div className="oan-file-list-title">{heading}</div>}
             {files.length > 0 && (
                 <div className="oan-file-list-items">
-                    {files.map((file, index) => (
-                        <div key={`${nameOf(file)}-${index}`} className="oan-file-list-item" title={nameOf(file)}>
-                            <span>{nameOf(file)}</span>
-                            <button type="button" onClick={() => void view(file)}>{label('documents_view')}</button>
-                            {enabled && (
-                                <button type="button" onClick={() => { setMessage(null); set(files.filter((_, i) => i !== index)); }}>
-                                    {label('documents_remove')}
-                                </button>
-                            )}
-                        </div>
-                    ))}
+                    {files.map((file, index) => {
+                        const editing = edits[index];
+                        const blank = editing !== undefined && !cleanTitle(editing) && needsName(file);
+                        return (
+                            <div key={`${nameOf(file)}-${index}`} className="oan-file-list-item" title={nameOf(file)}>
+                                <div className="oan-file-list-item-text">
+                                    {enabled ? (
+                                        <input
+                                            type="text"
+                                            aria-label={`${label('documents_name')}: ${nameOf(file)}`}
+                                            maxLength={nameMax}
+                                            placeholder={label('documents_name_add')}
+                                            value={editing ?? titleOf(file)}
+                                            onChange={(event) => rename(index, event.target.value)}
+                                            onBlur={() => stopEditing(index)}
+                                        />
+                                    ) : (
+                                        <span>{fileLabel(file)}</span>
+                                    )}
+                                    {(enabled || titleOf(file)) && <span className="oan-file-list-file">{nameOf(file)}</span>}
+                                    {blank && (
+                                        <span className="oan-file-list-error" role="alert">{label('documents_name_required')}</span>
+                                    )}
+                                </div>
+                                <button type="button" onClick={() => void view(file)}>{label('documents_view')}</button>
+                                {enabled && (
+                                    <button type="button" onClick={() => remove(index)}>{label('documents_remove')}</button>
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
             )}
             {enabled && (
                 <>
-                    <button type="button" className="oan-file-list-add" disabled={files.length >= maxFiles}
+                    <div className="oan-file-list-name">
+                        <label htmlFor={`${idBase}-document-name`}>
+                            {label('documents_name')} <span aria-hidden="true">*</span>
+                        </label>
+                        <input
+                            id={`${idBase}-document-name`}
+                            type="text"
+                            maxLength={nameMax}
+                            placeholder={label('documents_name_placeholder')}
+                            value={draft}
+                            disabled={full}
+                            onChange={(event) => {
+                                setDraft(event.target.value);
+                                setMessage(null);
+                            }}
+                            onKeyDown={(event) => {
+                                if (event.key !== 'Enter') return;
+                                event.preventDefault();
+                                if (cleanTitle(draft)) input.current?.click();
+                            }}
+                        />
+                    </div>
+                    <button type="button" className="oan-file-list-add" disabled={full || !cleanTitle(draft)}
                             onClick={() => input.current?.click()}>
                         + {label('documents_add')}
                     </button>
-                    <div className="oan-file-list-note">{label('documents_full', { count: maxFiles })}</div>
+                    <div className="oan-file-list-note">
+                        {label('documents_name_first')} {label('documents_full', { count: maxFiles })}
+                    </div>
                     <input
                         ref={input}
                         type="file"
-                        multiple
                         accept={options.accept}
                         hidden
                         onChange={(event) => {

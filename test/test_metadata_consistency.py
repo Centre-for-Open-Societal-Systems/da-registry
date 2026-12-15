@@ -42,9 +42,9 @@ CORE_COLUMNS = {
 
 # The Master Data lists the form's dropdowns read (widget-data-source params.attribute_id). They come from the
 # openg2p-data pack, which db-seed bakes at OPENG2P_DATA_REF (docker/db-seed/Dockerfile). These are the ids in
-# packs/ETH-OAN at PACK_REF (codelists/ and domains/agriculture/), checked by hand; when the ref moves, check the
-# new commit and update both.
-PACK_REF = "15e18cbd127ad2ba0d4efcb076e4edcf7d1104ae"
+# packs/ETH-OAN at PACK_REF (codelists/ and domains/agriculture/; the DA_* and STAFF_* lists are in codelists/ since
+# openg2p-data PR #96), checked by hand; when the ref moves, check the new commit and update both.
+PACK_REF = "6fd66b59b792980e32121587c33252b9d43275d0"
 PACK_LISTS = {"GENDER", "MARITAL_STATUS", "PREFIX", "DA_EDUCATION_LEVEL", "DA_SPECIALISATION", "DA_POSITION",
               "DA_SOURCE", "DA_RELATIONSHIP", "DA_MARITAL_STATUS", "STAFF_DEPARTMENT", "STAFF_POSITION"}
 # Lists the form uses that are not in the pack at PACK_REF: none at this pin. Name a list here while the pin does
@@ -174,7 +174,8 @@ def test_templates_read_columns():
     text = (templates / "import_file_to_openg2p_da.json.j2").read_text()
     by_section = {section: set(re.findall(r'^\s+"(\w+)":', body, re.M))
                   for section, body in re.findall(r'^  "(\w+)": \[\n(.*?)^  \]', text, re.S | re.M)}
-    assert {"da_identity", "da_contact", "da_service", "da_qualification", "da_location"} == set(by_section)
+    # The Work location is in the designation section (97c_designation_location_reporting.sql).
+    assert {"da_identity", "da_contact", "da_service", "da_qualification"} == set(by_section)
     for section, fields in sorted(by_section.items()):
         assert section in sections(), section
         problems += [("import_file_to_openg2p_da", section, f) for f in sorted(fields - columns(sections()[section]))]

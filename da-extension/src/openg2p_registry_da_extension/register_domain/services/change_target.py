@@ -10,3 +10,8 @@ every register); None outside one.
 import contextvars
 
 change_target: contextvars.ContextVar = contextvars.ContextVar("change_target", default=None)
+
+# Ids of the table rows the change request deletes. The platform drops DELETE
+# rows before a domain service sees the payload, so a rule about the list as it
+# will be after the change (one Father per DA) reads them here. Empty outside one.
+change_deleted: contextvars.ContextVar = contextvars.ContextVar("change_deleted", default=frozenset())

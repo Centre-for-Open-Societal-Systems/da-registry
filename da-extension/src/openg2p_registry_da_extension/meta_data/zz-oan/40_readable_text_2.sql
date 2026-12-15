@@ -85,6 +85,8 @@ SET "domain_translation" = (COALESCE("domain_translation"::jsonb, '{}'::jsonb) |
  "SENIOR_DEVELOPMENT_AGENT": "Senior development agent",
  "MALE": "Male",
  "FEMALE": "Female",
+ "Male": "Male",
+ "Female": "Female",
  "SINGLE": "Single",
  "MARRIED": "Married",
  "WIDOWED": "Widowed",

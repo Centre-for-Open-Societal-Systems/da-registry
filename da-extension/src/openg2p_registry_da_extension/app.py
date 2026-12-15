@@ -31,6 +31,8 @@ from .register_domain.services import (
     G2PRegisterDomainServiceDependent,
     G2PRegisterDomainServiceQualification,
     G2PRegisterDomainServiceStaff,
+    install_da_attribute_value_validator,
+    install_da_awe_proxy_service,
     install_da_change_request_service,
     install_da_import_approval_workflow,
     install_da_intake_guard,
@@ -62,10 +64,19 @@ class Initializer(BaseInitializer):
         # See services/direct_approval.py.
         install_da_change_request_service()
 
+        # A code the openg2p-data pack renamed (GENDER MALE -> Male) passes the
+        # platform's coded-value check as its list has it. See
+        # services/renamed_code_validator.py.
+        install_da_attribute_value_validator()
+
         # A form cannot be saved with its required fields left out or sent for
         # approval incomplete; required = widget-required in the register
         # metadata. See services/da_intake_guard.py.
         install_da_intake_guard()
+
+        # A rejection carries a remark: the staff API refuses a reject decision
+        # without a comment. See services/reject_needs_comment.py.
+        install_da_awe_proxy_service()
 
         G2PRegisterDomainFactory()
         G2PRegisterDomainServiceDA()

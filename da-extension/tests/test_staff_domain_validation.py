@@ -53,9 +53,12 @@ def validate(record: dict, sections=SECTIONS) -> dict:
     """Run every check the service runs, on one record."""
     required_fields.set_sections_for_tests(REG, sections)
     try:
-        # No database here: no one else holds the Fayda ID (test_staff_fayda_uniqueness has the rule).
+        # No database here: no one else holds the Fayda ID, the email or the phone number
+        # (test_staff_fayda_uniqueness and test_contact_uniqueness have the rules).
         free = mock.AsyncMock(return_value=(None, None))
-        with mock.patch.object(staff, "find_staff", _find_staff), mock.patch.object(staff, "find_fayda_owner", free):
+        with mock.patch.object(staff, "find_staff", _find_staff), mock.patch.object(
+            staff, "find_fayda_owner", free
+        ), mock.patch.object(staff.contact_uniqueness, "find_owner", free):
             asyncio.run(Service.validate_domain_attributes(Service.__new__(Service), [record]))
     finally:
         required_fields.set_sections_for_tests(REG, None)
@@ -90,7 +93,7 @@ class FormatTests(unittest.TestCase):
     def test_rejections_name_the_field(self):
         cases = [
             ({"first_name": "Abc123"}, "Name: use letters"),
-            ({"middle_name": "x" * 101}, "Father's name: too long. Enter 100 characters or fewer."),
+            ({"middle_name": "x" * 101}, "Father's name: use 100 characters or fewer (this one has 101)."),
             ({"foundational_id": "12345"}, "Fayda ID (FAN): enter exactly 16 digits."),
             ({"foundational_id": "556556221254"}, "Fayda ID (FAN): enter exactly 16 digits."),
             ({"foundational_id": "32345678901400012"}, "Fayda ID (FAN): enter exactly 16 digits."),
@@ -99,7 +102,7 @@ class FormatTests(unittest.TestCase):
             ({"alternate_number": "abc"}, "Alternate number: enter an Ethiopian phone number"),
             ({"email": "x@y"}, "Email: enter a valid email address"),
             ({"address_line_1": "line one\nline two"}, "Home address: write it on one line"),
-            ({"address_line_1": "x" * 101}, "Home address: use 100 characters or fewer (this one has 101)."),
+            ({"address_line_1": "x" * 201}, "Home address: use 200 characters or fewer (this one has 201)."),
         ]
         for record, message in cases:
             with self.subTest(record=record):
@@ -130,6 +133,44 @@ class DateTests(unittest.TestCase):
         validate({"joined_date": datetime.date.today().isoformat()})
         tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
         refused(self, {"joined_date": tomorrow}, "Joining date: the date is in the future.")
+
+
+class JoinedAfterBirthTests(unittest.TestCase):
+    """DA-598: the joining date comes after the birth. No minimum age."""
+
+    def test_a_joining_date_on_or_before_the_birth_is_refused(self):
+        refused(self, {"birth_date": "1990-05-01", "joined_date": "1990-05-01"}, "Joining date: the date is on or before the date of birth")
+        refused(self, {"birth_month_ec": 4, "birth_year_ec": 1985, "joined_date": "1992-12-20"}, "Joining date: the date is on or before")
+        validate({"birth_date": "1990-05-01", "joined_date": "1990-05-02"})
+        validate({"birth_month_ec": 4, "birth_year_ec": 1985, "joined_date": "1993-01-09"})
+
+    def test_one_date_alone_is_checked_against_the_stored_other_one(self):
+        read = mock.AsyncMock(return_value={"birth_date": "1990-05-01", "birth_month_ec": 8, "birth_year_ec": 1982})
+        with mock.patch.object(staff, "stored_values", read):
+            with self.assertRaises(G2PRegistryException) as ctx:
+                asyncio.run(Service._validate_joined_after_birth({"internal_record_id": "rec-1", "joined_date": "1990-04-01"}))
+            self.assertIn("Joining date: the date is on or before the date of birth", str(ctx.exception))
+            self.assertEqual(read.await_args.args, ("rec-1", ["birth_date", "birth_month_ec", "birth_year_ec"]))
+            read.reset_mock()
+            asyncio.run(Service._validate_joined_after_birth({"internal_record_id": "rec-1", "email": "a@b.org"}))
+            asyncio.run(Service._validate_joined_after_birth({"joined_date": "2015-09-11"}))  # no record to read
+            read.assert_not_awaited()
+
+    def test_a_birth_sent_as_month_and_year_is_not_mixed_with_the_stored_full_date(self):
+        stored = {"birth_date": "1990-05-01", "joined_date": "2015-09-11"}
+        read = mock.AsyncMock(side_effect=lambda target, fields: {f: stored[f] for f in fields if f in stored})
+        with mock.patch.object(staff, "stored_values", read):
+            with self.assertRaises(G2PRegistryException):
+                asyncio.run(Service._validate_joined_after_birth(
+                    {"internal_record_id": "rec-1", "birth_month_ec": 4, "birth_year_ec": 2010}))
+            self.assertNotIn("birth_date", read.await_args.args[1])
+
+    def test_the_form_pickers_do_not_bound_each_other(self):
+        from test_staff_register import IDENTITY, SERVICE, widget
+
+        # No picker bound by the other field: it crashed the record page when the stored dates break it.
+        self.assertNotIn("minDateField", widget(SERVICE, "joined_date")["widget-data-options"])
+        self.assertNotIn("maxDateField", widget(IDENTITY, "birth_date")["widget-data-options"])
 
 
 class RequiredTests(unittest.TestCase):
@@ -232,7 +273,7 @@ class StandsOnItsOwnTests(unittest.TestCase):
 
     def test_a_changed_staff_rule_does_not_reach_da(self):
         with mock.patch.object(staff, "NAME_MAX_LENGTH", 5):
-            refused(self, {"first_name": "Abebebebe"}, "Name: too long. Enter 5 characters or fewer.")
+            refused(self, {"first_name": "Abebebebe"}, "Name: use 5 characters or fewer (this one has 9).")
             record = {"first_name": "Abebebebe"}
             G2PRegisterDomainServiceDA._validate_names(record)
         self.assertEqual(record["first_name"], "Abebebebe")
@@ -279,6 +320,14 @@ class StaffIdTests(unittest.TestCase):
         self.assertEqual(service.generate_prefix_suffix(None, "Staff").prefix, "STAFF-")
         self.assertEqual(service.generate_prefix_suffix(None, "Staff").suffix, "")
         self.assertEqual(service.generate_prefix_suffix(None, "DA").prefix, "DA-")
+
+
+class HomeAddressFormTests(unittest.TestCase):
+    def test_the_form_states_the_same_limit_as_the_api(self):
+        from test_staff_register import CONTACT, widget
+
+        self.assertEqual(staff.HOME_ADDRESS_MAX, 200)
+        self.assertEqual(widget(CONTACT, "address_line_1")["widget-data-validation"]["maxLength"], staff.HOME_ADDRESS_MAX)
 
 
 if __name__ == "__main__":

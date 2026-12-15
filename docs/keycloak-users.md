@@ -50,8 +50,12 @@ A username or an email Keycloak already has is not created again: the
 attribute and the roles are put on that account, and its password is left
 alone. An account that already carries another record's id is not touched:
 the record fails with the reason, because two people in the register share an
-email. The registry does not refuse a shared email when a record is saved, so
-such records are found here.
+email. The registry refuses a shared email when a record is saved (README,
+"One email and one phone number per person"), but it compares only active
+records and waiting submissions and change requests. Records that shared an
+email before that rule are found here, and so is a new record that has the
+email of a record that is no longer active: that record keeps its Keycloak
+account, which is not disabled (see below).
 
 ## When it runs
 

@@ -7,10 +7,43 @@ export type SerializedFile = {
     size: number;
     lastModified: number;
     data: string;
+    // The name the user gave the file ("BSc degree certificate").
+    title?: string;
 };
+
+// A file already saved as a document. "title" may be missing on a file
+// attached before names were asked for.
+export type StoredFile = { document_id: string; name?: string; title?: string };
 
 export const isSerializedFile = (value: unknown): value is SerializedFile =>
     !!value && typeof value === 'object' && (value as SerializedFile).__type === 'File';
+
+export const isStored = (value: unknown): value is StoredFile =>
+    !!value && typeof value === 'object' && typeof (value as StoredFile).document_id === 'string';
+
+/** The files of a cell (a list, or the list as JSON text), new and saved. */
+export const asList = (value: unknown): unknown[] => {
+    let list = value;
+    if (typeof list === 'string') {
+        try {
+            list = JSON.parse(list);
+        } catch {
+            return [];
+        }
+    }
+    return Array.isArray(list) ? list.filter((item) => isSerializedFile(item) || isStored(item)) : [];
+};
+
+/** What a file is called on screen: its name, else its file name. */
+export const fileLabel = (file: unknown): string => {
+    if (!file || typeof file !== 'object') return '';
+    const { title, name } = file as { title?: unknown; name?: unknown };
+    if (typeof title === 'string' && title.trim()) return title.trim();
+    return typeof name === 'string' && name ? name : 'file';
+};
+
+/** A name as it is saved: trimmed, inner spaces as one. */
+export const cleanTitle = (text: string): string => text.trim().replace(/\s+/g, ' ');
 
 const readAsBase64 = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {

@@ -1,38 +1,24 @@
 'use client';
 
-import { createElement, useCallback, useState } from 'react';
+import { createElement, useCallback, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
     DialogTableWidget,
+    evaluateCondition,
     getValueByPath,
+    normalizeOptionRules,
     useWidgetContext,
     type WidgetRootState,
 } from '@openg2p/registry-widgets';
-import { documentUrl, isSerializedFile, openSerializedFile } from './files';
+import { asList, documentUrl, fileLabel, isSerializedFile, openSerializedFile, type StoredFile } from './files';
 
 type Config = Record<string, any>;
-type StoredFile = { document_id: string; name?: string };
 
 export const FILE_LIST_CELL = 'oan-file-list-cell';
 
 const LABELS: Record<string, string> = {
     documents_view: 'View',
     documents_not_available: 'The file could not be opened. Try again.',
-};
-
-const isStored = (value: unknown): value is StoredFile =>
-    !!value && typeof value === 'object' && typeof (value as StoredFile).document_id === 'string';
-
-const filesOf = (value: unknown): unknown[] => {
-    let list = value;
-    if (typeof list === 'string') {
-        try {
-            list = JSON.parse(list);
-        } catch {
-            return [];
-        }
-    }
-    return Array.isArray(list) ? list.filter((item) => isSerializedFile(item) || isStored(item)) : [];
 };
 
 // "SENIOR_DA" -> "Senior da": a code is all the table's row has for a dropdown.
@@ -43,14 +29,34 @@ const readable = (value: unknown): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+// The conditions of the table's "require" actions. Any one that holds makes a
+// row needed, as the API decides (required_fields.py, list_requires_row). The
+// platform keeps only the last such action (a development agent would come out
+// not required) and its table draws no label, so it never stars a table.
+const requireConditions = (config: Config): Config[] =>
+    normalizeOptionRules(config['widget-data-options'])
+        .filter((rule) => rule.action === 'require' && rule.condition)
+        .map((rule) => rule.condition as Config);
+
 /**
  * The platform's table with "Add record", plus the files of its rows.
  *
- * The table shows a cell as text, so a row's files (a column of type
- * "oan-file-list-cell") read "Attached" and could only be opened through Edit
- * details. Under the table this lists each row's files with a View button, on
+ * The table shows a cell as text, except a select or a "parent-lookup" cell,
+ * which it draws as a widget. So the table is handed the file column (type
+ * "oan-file-list-cell") as a "parent-lookup" with widget-variant
+ * "oan-file-list-cell": its cells then show the names of the row's files, and
+ * its dialog field is the file list (both routed in register.ts). The section
+ * metadata keeps "oan-file-list-cell", so a staff UI without this widget still
+ * shows the file field, and the cell reads "Attached".
+ *
+ * Under the table this lists each row's files, by name, with a View button, on
  * the register page and on the form alike. A table without such a column, or
  * with no file, is the platform's table unchanged.
+ *
+ * A table that is required, or becomes required (widget-required, or one of
+ * its "require" actions holds), shows its label with the red star above it
+ * while it is being filled in; not in view mode. Education: while the position
+ * is a development agent's or a senior DA's.
  *
  * Section metadata, on the file column (optional):
  *   widget-data-options: {rowLabelColumns: ["education_level", "passout_year"]}
@@ -71,8 +77,46 @@ export function RecordFilesTableWidget(props: { config: Config }) {
         [t],
     );
 
-    const table = createElement(DialogTableWidget, props as never);
     const columns: Config[] = Array.isArray(config['widget-data-columns']) ? config['widget-data-columns'] : [];
+    // A new config only when the metadata changes: the dialog's fields are
+    // memoized on their column.
+    const tableConfig = useMemo(() => {
+        const list: Config[] = Array.isArray(config['widget-data-columns']) ? config['widget-data-columns'] : [];
+        if (!list.some((column) => column.widget === FILE_LIST_CELL)) return config;
+        return {
+            ...config,
+            'widget-data-columns': list.map((column) =>
+                column.widget === FILE_LIST_CELL
+                    ? { ...column, widget: 'parent-lookup', 'widget-variant': FILE_LIST_CELL }
+                    : column,
+            ),
+        };
+    }, [config]);
+
+    // A condition reads the form's values; the saved record only for a field
+    // the form does not hold. A position the user cleared is not looked up in
+    // the record, so the star goes with it.
+    const holds = (condition: Config) => {
+        const inForm = getValueByPath(values, String(condition.field ?? '')) !== undefined;
+        return evaluateCondition(condition as never, (inForm ? values : (schemaData ?? {})) as never);
+    };
+    const required = !config['widget-readonly']
+        && (!!config['widget-required'] || requireConditions(config).some(holds));
+    const tableLabel = String(config['widget-label'] ?? '');
+    const grid = createElement(DialogTableWidget, { ...props, config: tableConfig } as never);
+    // The platform's WidgetFieldLabel and RequiredAsterisk are not exported, so
+    // this repeats their markup and classes (owt-field-required is the red star).
+    const table = required && tableLabel ? (
+        <div className="oan-required-table">
+            <label className="flex items-baseline owt-field-label"
+                   style={{ display: 'flex', alignItems: 'baseline', marginBottom: 8, fontFamily: 'Roboto, sans-serif' }}>
+                <span>{t ? t(tableLabel, { defaultValue: tableLabel }) : tableLabel}</span>
+                <span className="ml-1 shrink-0 owt-field-required" style={{ marginLeft: 4, flexShrink: 0 }}
+                      aria-hidden="true">*</span>
+            </label>
+            {grid}
+        </div>
+    ) : grid;
     const fileColumn = columns.find((column) => column.widget === FILE_LIST_CELL);
     if (!fileColumn) return table;
 
@@ -88,12 +132,18 @@ export function RecordFilesTableWidget(props: { config: Config }) {
         .flatMap((row, rowIndex) => {
             const [first, ...rest] = labelColumns.map((key) => readable((row as Config)[key])).filter(Boolean);
             const rowLabel = first ? first + (rest.length ? ` (${rest.join(', ')})` : '') : `#${rowIndex + 1}`;
-            return filesOf((row as Config)[String(fileColumn['column-key'])]).map((file, fileIndex) => ({
-                key: `${rowIndex}-${fileIndex}`,
-                rowLabel,
-                file,
-                name: isSerializedFile(file) ? file.name : (file as StoredFile).name || 'file',
-            }));
+            return asList((row as Config)[String(fileColumn['column-key'])]).map((file, fileIndex) => {
+                const fileName = (file as { name?: string }).name || 'file';
+                const name = fileLabel(file);
+                return {
+                    key: `${rowIndex}-${fileIndex}`,
+                    rowLabel,
+                    file,
+                    name,
+                    // The file's own name, shown after a name the user gave it.
+                    fileName: name === fileName ? '' : fileName,
+                };
+            });
         });
     if (!entries.length) return table;
 
@@ -121,6 +171,7 @@ export function RecordFilesTableWidget(props: { config: Config }) {
                 .oan-record-files-row:first-of-type { border-top: 0; }
                 .oan-record-files-of { flex: 0 0 220px; color: var(--owt-widget-helptext-color, #6b7280); }
                 .oan-record-files-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .oan-record-files-file { margin-left: 8px; font-size: 12px; color: var(--owt-widget-helptext-color, #6b7280); }
                 .oan-record-files-row button {
                     height: 30px; padding: 0 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
                     background: var(--owt-btn-secondary-bg, #fff); color: var(--owt-btn-secondary-color, #374151);
@@ -133,9 +184,13 @@ export function RecordFilesTableWidget(props: { config: Config }) {
             <div className="oan-record-files-list">
                 {title && <div className="oan-record-files-title">{title}</div>}
                 {entries.map((entry) => (
-                    <div key={entry.key} className="oan-record-files-row" title={entry.name}>
+                    <div key={entry.key} className="oan-record-files-row"
+                         title={entry.fileName ? `${entry.name} (${entry.fileName})` : entry.name}>
                         <span className="oan-record-files-of">{entry.rowLabel}</span>
-                        <span className="oan-record-files-name">{entry.name}</span>
+                        <span className="oan-record-files-name">
+                            {entry.name}
+                            {entry.fileName && <span className="oan-record-files-file">{entry.fileName}</span>}
+                        </span>
                         <button type="button" onClick={() => void view(entry.file)}>{label('documents_view')}</button>
                     </div>
                 ))}

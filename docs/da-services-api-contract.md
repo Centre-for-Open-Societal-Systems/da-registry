@@ -102,12 +102,12 @@ what is seeded today, read them live from Master Data
 
 | Field | Required | Format / values |
 |---|---|---|
-| `salutation` | No | `PREFIX` list: `MR`, `MRS`, `MISS`, `MS`, `DR` |
+| `salutation` | No | `PREFIX` list: `MR`, `MRS`, `MISS`, `MS`, `DR`. Must go with `gender`: `MR` with `Male`; `MRS`, `MS`, `MISS` with `Female`; `DR` or none with any gender (so `OTHER` or `UNKNOWN` takes `DR` or none) |
 | `first_name` | **Yes** | Name. Letters (Latin or Ethiopic), spaces, `-`, `'`; max 100 |
-| `father_name` | **Yes** | Father's name. Same format |
-| `grandfather_name` | No | Grandfather's name. Same format |
+| `father_name` | **Yes** | Father's name. Same format; max 100 |
+| `grandfather_name` | No | Grandfather's name. Same format; max 100 |
 | `fayda_id` | **Yes** | Fayda FAN, 16 digits (spaces / dashes are removed). One DA per Fayda ID (also enforced by a unique index on active registered DAs) |
-| `gender` | Yes* | `GENDER` list: `MALE`, `FEMALE`, `OTHER`, `UNKNOWN` |
+| `gender` | Yes* | `GENDER` list: `Male`, `Female`, `OTHER`, `UNKNOWN` (the Gen1 codes since openg2p-data PR #94; the old `MALE` and `FEMALE` are still accepted and stored as `Male` and `Female`) |
 | `marital_status` | No | `DA_MARITAL_STATUS` list: `SINGLE`, `MARRIED`, `WIDOWED`, `DIVORCED`, `SEPARATED`. There is no `UNKNOWN`: leave it out when not known. |
 | `birth_month_ec` | Yes* | 1–13 (Ethiopian calendar) |
 | `birth_year_ec` | Yes* | 4-digit EC year, not in the future |
@@ -117,8 +117,8 @@ what is seeded today, read them live from Master Data
 | `email` | Yes* | Valid email; stored lower case |
 | `position` | Yes* | `DA_POSITION` list: `DEVELOPMENT_AGENT`, `SENIOR_DA`, `SUPERVISOR`, `COMMUNICATION_OFFICER`, `EXECUTIVE_OFFICER`, `ADMIN`. (A later release may refuse the positions above `SENIOR_DA` in a push.) |
 | `specialisation` | Yes* for `DEVELOPMENT_AGENT` and `SENIOR_DA` | `DA_SPECIALISATION` list: `CROP_PRODUCTION`, `LIVESTOCK`, `NATURAL_RESOURCES`, `AGRONOMY`, `HORTICULTURE`, `OTHER`. Not kept for other positions. |
-| `joining_date` | No | `YYYY-MM-DD` (or `DD/MM/YYYY`); not in the future |
-| `reports_to` | Yes* except for `ADMIN` | DA-ID of the person this one reports to, exactly as the register has it; must be an active record already in the register. A push without it, or with a DA-ID no one has, is refused and goes to the exceptions list. Not kept for `ADMIN`. |
+| `joining_date` | No | `YYYY-MM-DD` (or `DD/MM/YYYY`); not in the future; after the birth: in a later Ethiopian month than `birth_month_ec`/`birth_year_ec` (a later EC year when only `birth_year_ec` is sent). Otherwise the push is refused and listed as `INVALID_FIELD` |
+| `reports_to` | Yes* except for `ADMIN` | DA-ID of the person this one reports to, exactly as the register has it; must be an active record already in the register, of a higher designation (`DEVELOPMENT_AGENT` < `SENIOR_DA` < `SUPERVISOR` < `EXECUTIVE_OFFICER` = `COMMUNICATION_OFFICER` < `ADMIN`), and in the same Woreda (a senior DA or a supervisor; a senior DA works in one Kebele and is reported to from the whole Woreda) or Zone (an executive officer) as this person; `ADMIN` and `COMMUNICATION_OFFICER` anywhere. A push without it, or with a DA-ID no one has, is refused and goes to the exceptions list; one that breaks the designation or place rule is refused as `INVALID_FIELD` (from 10 Dec 2026: pushes that passed before may now be refused). A push cannot give a reason for someone in another place: the reason is given on the registry's form or a registry staff user's change request only, and there is no field for it here. A reason already approved is kept while a push keeps the same `reports_to`, and while it is kept the place is not checked. Not kept for `ADMIN`. |
 | `education_level` | Yes* for `DEVELOPMENT_AGENT` and `SENIOR_DA` | `DA_EDUCATION_LEVEL` list: `CERTIFICATE`, `DIPLOMA`, `DEGREE`, `MASTERS` |
 | `passout_year` | Yes* for `DEVELOPMENT_AGENT` and `SENIOR_DA` | Ethiopian calendar year the education was completed, 1950 to this year. Required whenever `education_level` is sent. |
 | `kebele_id` | **Yes**, or the names (see *Work location by position*) | Master Data kebele id, e.g. `kebele-ET010101101001` (preferred: names repeat across woredas) |
@@ -175,6 +175,8 @@ accepted; anything else carries the reason in `error`. Keep
 |---|---|---|
 | Valid, Fayda ID not yet used | Approved → register → DA-ID (`DA-` + 10 digits) | Status `GENERATED` with `da_id` (§3) |
 | Fayda ID already registered, or in another pending submission | Stopped with the reason ("Fayda ID … is already registered as DA-…") | Status `EXCEPTION`, `DUPLICATE_IDENTITY` (§3) |
+| Email already registered (DA or Staff register), or in another pending submission, or in a change request of another record waiting for approval | Stopped with the reason ("This email is already registered as DA-…") | Status `EXCEPTION`, `DUPLICATE_EMAIL` (§3) |
+| Phone number already registered (DA or Staff register), or in another pending submission, or in a change request of another record waiting for approval; `0911234567`, `+251911234567` and `911234567` are one number | Stopped with the reason ("This phone number is already registered as DA-…") | Status `EXCEPTION`, `DUPLICATE_PHONE` (§3) |
 | Invalid (format, missing required field, unknown kebele) | Stopped with a reason | Status `EXCEPTION` with the reason (§3) |
 
 So **check duplicates before you push** (§2: search by Fayda ID, and look
@@ -374,6 +376,8 @@ token the staff API answers 401; with a token that lacks the permission, 403.
 | `exception_type` | Meaning |
 |---|---|
 | `DUPLICATE_IDENTITY` | The Fayda ID already belongs to an active DA or a live submission |
+| `DUPLICATE_EMAIL` | The email already belongs to an active DA or staff member, to a live submission, or to a change request of another record that is waiting for approval |
+| `DUPLICATE_PHONE` | The phone number already belongs to an active DA or staff member, to a live submission, or to a change request of another record that is waiting for approval |
 | `INVALID_KEBELE` | The Kebele (or Region / Zone / Woreda name) is not in Master Data |
 | `MISSING_MANDATORY_FIELD` | A required field is empty |
 | `INVALID_FIELD` | A field has a wrong format or value |
@@ -437,7 +441,7 @@ optional:
       "fayda_id": "9311804512345611",
       "name": "Tesfaye Bekele",
       "state": "EXCEPTION",
-      "reason": "Fayda ID 804512345611 is already registered as DA-5891503619.",
+      "reason": "Fayda ID 9311804512345611 is already registered as DA-5891503619.",
       "exception_type": "DUPLICATE_IDENTITY",
       "application_reference": "2026OCT07-25529-1027",
       "received_at": "2026-10-07T07:04:55.793904",

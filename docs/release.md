@@ -29,9 +29,31 @@ still have the same one. See [promotion version](../ci/release/README.md).
    rollback history. If publishing fails the build is UNSTABLE: New Dev already runs it.
 2. **Merge `develop` into `staging`.** The staging build promotes the chart develop built from the same tree. It adds
    the rc tag to the same image digests, deploys to staging and publishes the rc chart. Nothing is rebuilt.
-3. **Production.** Not defined yet ([deployment](deployment.md#production)).
+3. **Production.** Merge `staging` into `main` by pull request. Pin the staging-channel rc UAT ran in
+   [`ci/deploy/oan-chart-prod.json`](../ci/deploy/oan-chart-prod.json), with ATI's values and `upgradeFrom`. On `main`,
+   run the operator action `prod-dry-run`. After release approval, take the database backup and run `prod-deploy`
+   with its reference ([deployment](deployment.md#production), [prod rollback](prod-rollback.md)).
 
 Before step 2, add the changes to [CHANGELOG.md](../CHANGELOG.md) under a heading for the version being promoted.
+
+### Check: the old Work location section
+
+The release with `97c_designation_location_reporting.sql` removes the DA section `da_location_section_03`. Its seed
+moves the section's change requests (pending ones too), their documents and the version history to
+`da_service_section_02` before it deletes the section, and logs an `ERROR` if a change request is left behind (the seed hook still exits
+0, so the query below is the real check). Before and after
+the merge to `develop`, and before and after the staging deploy, run on `da_registry_db` (counts only, no personal
+data):
+
+```sql
+SELECT approval_status, count(*) FROM g2p_register_change_requests
+WHERE section_id = 'da_location_section_03' GROUP BY approval_status;
+SELECT count(*) FROM g2p_register_history_das WHERE section_id = 'da_location_section_03';
+```
+
+Before: any number, nothing to do. After: no rows from the first query and `0` from the second. A pending request
+that was moved is decided on `da_service_section_02`. When approved it is checked against the new reporting rule, so
+one whose DA's Reports to breaks the rule can only be rejected and made again.
 
 ## Changing the platform version
 
@@ -60,6 +82,7 @@ What the pipelines do today:
 - New Dev: a failed upgrade or rollout is rolled back to the last `deployed` revision after the diagnostics are saved.
 - Staging: a failed upgrade is rolled back to the last deployed Helm revision.
 - A Helm rollback restores the chart and values, not data that hooks or users wrote.
+- Production: `prod-deploy` is `--atomic`; the runbook is [prod rollback](prod-rollback.md).
 - Data is restored only from a backup, and no pipeline takes one yet. See
   [rollback and recovery](deployment.md#rollback-and-recovery).
 

@@ -43,7 +43,9 @@ SET "core_translation" = (
         'register_form_submissions', '{subject} - Intake Form',
         'register_form_submission', '{subject} - Intake Form',
         'search_form_submissions', 'Search in Intake Form',
-        'intake_forms', 'New Intake'
+        'intake_forms', 'New Intake',
+        -- DA-612: shown after a rejection (the approval message said "Approval decision submitted").
+        'toast_rejection_submitted', 'Rejection submitted'
     )
 )::json
 WHERE "language_code" = 'en';

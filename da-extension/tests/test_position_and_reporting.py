@@ -237,7 +237,9 @@ class MetadataTests(unittest.TestCase):
         for text in re.findall(r"'(?:widget-label|panel-title|section-title)', '([^']+)'", self.PROFESSIONAL):
             self.assertNotRegex(text, r"\bDA\b", text)
 
-    def test_the_person_reported_to_sits_beside_the_position_not_under_it(self):
+    def test_the_two_parts_are_built_apart(self):
+        # 85 builds the designation and the "Reports to" panels; 97c stacks
+        # them with the Work location between (test_reporting_line.py).
         left, right = self.PROFESSIONAL.split("AS position_panel")
         for widget in ("'position'", "'specialisation'", "'joined_date'"):
             self.assertIn(f"'widget-id', {widget}", left)
