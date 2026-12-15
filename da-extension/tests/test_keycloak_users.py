@@ -181,7 +181,7 @@ class StatementTests(unittest.TestCase):
     def test_a_record_already_done_is_not_taken_again_and_a_failure_waits_before_its_next_try(self):
         self.assertIn("k.internal_record_id IS NULL", ku.PENDING)
         self.assertIn("k.status = 'FAILED' AND k.attempts < :max_attempts", ku.PENDING)
-        self.assertIn("make_interval(secs => :retry_seconds)", ku.PENDING)
+        self.assertIn("k.updated_at < now() - make_interval(", ku.PENDING)
 
     def test_the_table_is_created_only_when_missing_and_nothing_is_dropped(self):
         self.assertIn("CREATE TABLE IF NOT EXISTS", ku.CREATE_TABLE)
@@ -323,8 +323,15 @@ class InviteCallTests(unittest.TestCase):
     def test_a_realm_without_mail_settings_or_a_missing_right_is_reported(self):
         for status in (500, 403):
             admin, _cfg, _calls = keycloak(lambda request, status=status: httpx.Response(status, json={}))
-            with self.assertRaises(ku.KeycloakUnavailable):
+            with self.assertRaises(ku.KeycloakRefused):
                 admin.send_invite("kc-7")
+
+    def test_what_keycloak_said_about_a_mail_it_could_not_send_is_kept(self):
+        said = {"errorMessage": "Failed to send execute actions email"}
+        admin, _cfg, _calls = keycloak(lambda request: httpx.Response(500, json=said))
+        with self.assertRaises(ku.KeycloakRefused) as raised:
+            admin.send_invite("kc-7")
+        self.assertIn("answered 500: Failed to send execute actions email", str(raised.exception))
 
 
 class InviteStepTests(unittest.TestCase):
@@ -342,7 +349,7 @@ class InviteStepTests(unittest.TestCase):
 
     def test_a_mail_that_fails_is_recorded_and_the_others_still_go(self):
         admin = mock.Mock()
-        admin.send_invite.side_effect = [ku.KeycloakUnavailable("PUT /users/kc-1/execute-actions-email answered 500"), None]
+        admin.send_invite.side_effect = [ku.KeycloakRefused("PUT /users/kc-1/execute-actions-email answered 500"), None]
         conn = Conn(self.WAITING)
         with self.assertLogs("da-keycloak-users", level="ERROR"):
             sent = ku.send_invites(conn, admin, INVITE)
@@ -351,7 +358,7 @@ class InviteStepTests(unittest.TestCase):
         self.assertIn("answered 500", conn.outcomes[0]["error"])
 
     def test_a_failed_mail_waits_before_its_next_try_and_stops_after_the_limit(self):
-        self.assertIn("invite_at < now() - make_interval(secs => :retry_seconds)", ku.INVITES_PENDING)
+        self.assertIn("invite_at < now() - make_interval(", ku.INVITES_PENDING)
         self.assertIn("invite_attempts = invite_attempts + 1", ku.INVITE_OUTCOME)
         self.assertNotIn("status =", ku.INVITE_OUTCOME.replace("invite_status =", ""))  # the account's own status is untouched
 
@@ -366,6 +373,249 @@ class InviteStepTests(unittest.TestCase):
         new = Conn(columns=["internal_record_id", *ku.INVITE_COLUMNS])
         ku.add_invite_columns(new)
         self.assertEqual([s for s in new.statements if s.startswith("ALTER TABLE")], [])
+
+
+class Scalar:
+    def __init__(self, value):
+        self.value = value
+
+    def scalar(self):
+        return self.value
+
+
+class RunConn(Conn):
+    """A database connection, as far as a whole run (sync_pending) uses it."""
+
+    def __init__(self, pending=(), waiting=()):
+        super().__init__(waiting, columns=["internal_record_id", *ku.INVITE_COLUMNS])
+        self.pending, self.records, self.runs = list(pending), [], []
+
+    def execute(self, statement, params=None):
+        sql = str(statement)
+        if "pg_try_advisory_lock" in sql:
+            return Scalar(True)
+        if sql == ku.PENDING:
+            self.statements.append(sql)
+            return Rows(self.pending)
+        if sql == ku.RECORD_OUTCOME:
+            self.records.append(params)
+            return Rows([])
+        if sql == ku.RUN_OUTCOME:
+            self.runs.append(params)
+            return Rows([])
+        return super().execute(statement, params)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+class Engine:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def connect(self):
+        return self.conn
+
+
+def person(n):
+    return {"internal_record_id": f"rec-{n}", "functional_record_id": f"DA-100000000{n}", "first_name": "A",
+            "middle_name": "B", "last_name": "C", "email": f"p{n}@example.org", "position": "SUPERVISOR"}
+
+
+class Realm:
+    """A Keycloak realm behind the admin API: creates users, and answers `refuse`
+    (a status code) when the user of one of `refused` (usernames) is created."""
+
+    def __init__(self, refuse=None, refused=(), mail=204):
+        self.refuse, self.refused, self.mail = refuse, {u.lower() for u in refused}, mail
+        self.users, self.mailed = {}, []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.split("/admin/realms/staff", 1)[1]
+        if request.method == "GET" and path == "/users":
+            name = request.url.params.get("username")
+            return httpx.Response(200, json=[u for u in self.users.values() if name and u["username"] == name.lower()])
+        if request.method == "POST" and path == "/users":
+            user = json.loads(request.content)
+            if user["username"].lower() in self.refused:
+                return httpx.Response(self.refuse, json={"errorMessage": "refused"})
+            user = {**user, "id": f"kc-{len(self.users) + 1}", "username": user["username"].lower()}
+            self.users[user["id"]] = user
+            return httpx.Response(201, headers={"Location": str(request.url) + "/" + user["id"]})
+        user_id = path.split("/")[2]
+        if path.endswith("/execute-actions-email"):
+            self.mailed.append(user_id)
+            return httpx.Response(self.mail, json={"errorMessage": "Failed to send execute actions email"})
+        if request.method == "PUT":
+            self.users[user_id].update(json.loads(request.content))
+            return httpx.Response(204)
+        return httpx.Response(200, json=self.users[user_id])
+
+
+def run(conn, realm, token=200):
+    """One run of sync_pending with the real KeycloakAdmin against `realm`."""
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/token"):
+            return httpx.Response(token, json={"access_token": "t", "expires_in": 300})
+        return realm(request)
+
+    admin = ku.KeycloakAdmin(dict(INVITE), httpx.Client(transport=httpx.MockTransport(handle)))
+    return ku.sync_pending(Engine(conn), dict(INVITE), admin=admin)
+
+
+class OneRecordDoesNotStopTheOthersTests(unittest.TestCase):
+    """Keycloak refusing one record's request (403, 5xx) used to stop the whole
+    run without a trace, and the next run started at the same record: nobody
+    after it got an account or a mail. Seen as: no new account since one day."""
+
+    def refused_first(self, status):
+        conn = RunConn([person(1), person(2), person(3)])
+        realm = Realm(refuse=status, refused=["DA-1000000001"])
+        with self.assertLogs("da-keycloak-users", level="ERROR"):
+            counts = run(conn, realm)
+        return conn, realm, counts
+
+    def test_a_500_for_one_record_is_recorded_and_the_others_get_their_account(self):
+        conn, realm, counts = self.refused_first(500)
+        self.assertEqual([(r["da_id"], r["status"]) for r in conn.records],
+                         [("DA-1000000001", "FAILED"), ("DA-1000000002", "CREATED"), ("DA-1000000003", "CREATED")])
+        self.assertIn("answered 500", conn.records[0]["error"])
+        self.assertEqual(sorted(u["username"] for u in realm.users.values()), ["da-1000000002", "da-1000000003"])
+        self.assertEqual((counts["CREATED"], counts["FAILED"]), (2, 1))
+
+    def test_a_403_for_one_record_is_recorded_and_the_others_get_their_account(self):
+        conn, realm, counts = self.refused_first(403)
+        self.assertEqual([r["status"] for r in conn.records], ["FAILED", "CREATED", "CREATED"])
+        self.assertIn("manage-users", conn.records[0]["error"])  # the reason says which rights are needed
+        self.assertEqual(counts["CREATED"], 2)
+
+    def test_the_run_is_not_marked_stopped_when_only_one_record_was_refused(self):
+        conn, _, _ = self.refused_first(500)
+        self.assertEqual([r["reason"] for r in conn.runs], [None])
+
+    def test_keycloak_refusing_three_records_in_a_row_stops_the_run_and_says_why(self):
+        conn = RunConn([person(n) for n in range(1, 6)])
+        realm = Realm(refuse=500, refused=[f"DA-100000000{n}" for n in range(1, 6)])
+        with self.assertLogs("da-keycloak-users", level="WARNING") as logs:
+            run(conn, realm)
+        self.assertEqual([r["status"] for r in conn.records], ["FAILED"] * 3)  # the fourth and fifth were not tried
+        self.assertEqual(len(conn.runs), 1)
+        self.assertIn("3 records in a row", conn.runs[0]["reason"])
+        self.assertTrue(any("stopped" in line for line in logs.output))
+        self.assertEqual(realm.mailed, [])  # no mail step in a stopped run
+
+    def test_a_record_s_own_fault_between_refusals_does_not_count_towards_the_stop(self):
+        conn = RunConn([person(n) for n in range(1, 5)])
+        realm = Realm(refuse=500, refused=["DA-1000000001", "DA-1000000002", "DA-1000000004"])
+        with self.assertLogs("da-keycloak-users", level="ERROR"):
+            run(conn, realm)
+        self.assertEqual([r["status"] for r in conn.records], ["FAILED", "FAILED", "CREATED", "FAILED"])
+        self.assertEqual([r["reason"] for r in conn.runs], [None])
+
+
+class KeycloakOutOfReachTests(unittest.TestCase):
+    """No token or no connection: nothing about a record is wrong, so no record
+    is touched and no attempt is counted; the reason is kept where it can be read."""
+
+    def test_no_token_touches_no_record_and_the_reason_is_kept(self):
+        conn = RunConn([person(1), person(2)])
+        with self.assertLogs("da-keycloak-users", level="WARNING") as logs:
+            counts = run(conn, Realm(), token=401)
+        self.assertEqual(conn.records, [])
+        self.assertEqual(len(conn.runs), 1)
+        self.assertIn("refused a token (401)", conn.runs[0]["reason"])
+        self.assertTrue(any("stopped" in line for line in logs.output))
+        self.assertEqual(sum(counts.values()), 0)
+
+    def test_a_run_that_reached_keycloak_clears_the_reason(self):
+        conn = RunConn([person(1)])
+        run(conn, Realm())
+        self.assertEqual([r["reason"] for r in conn.runs], [None])
+
+    def test_the_admin_api_refusing_a_call_is_not_keycloak_out_of_reach(self):
+        for status in (401, 403, 500, 503):
+            admin, _, _ = keycloak(lambda request, status=status: httpx.Response(status, json={}))
+            with self.assertRaises(ku.KeycloakRefused):
+                admin.get("kc-1")
+        self.assertFalse(issubclass(ku.KeycloakRefused, ku.KeycloakUnavailable))
+
+    def test_no_connection_is_keycloak_out_of_reach(self):
+        def down(request):
+            raise httpx.ConnectError("no route", request=request)
+
+        admin, _, _ = keycloak(down)
+        with self.assertRaises(ku.KeycloakUnavailable):
+            admin.get("kc-1")
+
+    def test_the_run_status_table_is_created_only_when_missing(self):
+        self.assertIn("CREATE TABLE IF NOT EXISTS", ku.CREATE_RUNS_TABLE)
+        self.assertIn("stopped_since = CASE", ku.RUN_OUTCOME)  # kept from the first run that stopped
+
+
+class InviteOutOfReachTests(unittest.TestCase):
+    WAITING = [{"internal_record_id": f"rec-{n}", "functional_record_id": f"DA-100000000{n}", "keycloak_user_id": f"kc-{n}"}
+               for n in range(1, 6)]
+
+    def test_keycloak_out_of_reach_counts_no_mail_attempt(self):
+        admin = mock.Mock()
+        admin.send_invite.side_effect = ku.KeycloakUnavailable("token request failed: timeout")
+        conn = Conn(self.WAITING)
+        with self.assertLogs("da-keycloak-users", level="WARNING"):
+            sent, stopped = ku.send_waiting_invites(conn, admin, INVITE)
+        self.assertEqual((sent, conn.outcomes), (0, []))
+        self.assertIn("token request failed", stopped)
+        self.assertEqual(admin.send_invite.call_count, 1)
+
+    def test_three_mails_refused_in_a_row_stop_the_mail_step(self):
+        admin = mock.Mock()
+        admin.send_invite.side_effect = ku.KeycloakRefused("PUT /users/x/execute-actions-email answered 500")
+        conn = Conn(self.WAITING)
+        with self.assertLogs("da-keycloak-users", level="ERROR"):
+            sent, stopped = ku.send_waiting_invites(conn, admin, INVITE)
+        self.assertEqual(sent, 0)
+        self.assertEqual([o["status"] for o in conn.outcomes], ["FAILED"] * 3)
+        self.assertIn("3 mails in a row", stopped)
+
+
+class RetryPlanTests(unittest.TestCase):
+    """A failure is tried again after a wait that grows (2 min, 5 min, 15 min,
+    1 h, 3 h, then every 6 h) for DA_KEYCLOAK_RETRY_DAYS (7), not ten times in
+    twenty minutes: a mail server down for an afternoon loses nobody."""
+
+    def test_the_waits_grow_to_six_hours_and_cover_the_days(self):
+        delays = ku.retry_plan(120, 7)
+        self.assertEqual(delays[:6], [120, 300, 900, 3600, 10800, 21600])
+        self.assertEqual(set(delays[6:]), {21600})
+        self.assertGreaterEqual(sum(delays), 7 * 86400)
+        self.assertLess(sum(delays[:-1]), 7 * 86400)
+
+    def test_a_longer_first_wait_is_kept(self):
+        self.assertEqual(ku.retry_plan(600, 7)[:4], [600, 600, 900, 3600])
+
+    def test_settings_give_the_plan_and_as_many_tries_as_it_has_waits(self):
+        with mock.patch.dict(os.environ, {"DA_KEYCLOAK_RETRY_SECONDS": "120"}, clear=False):
+            os.environ.pop("DA_KEYCLOAK_MAX_ATTEMPTS", None)
+            os.environ.pop("DA_KEYCLOAK_RETRY_DAYS", None)
+            cfg = ku.settings()
+        self.assertEqual(cfg["retry_delays"], ku.retry_plan(120, 7))
+        self.assertEqual(cfg["max_attempts"], len(cfg["retry_delays"]) + 1)
+
+    def test_days_and_an_explicit_number_of_tries_can_be_set(self):
+        with mock.patch.dict(os.environ, {"DA_KEYCLOAK_RETRY_SECONDS": "120", "DA_KEYCLOAK_RETRY_DAYS": "1",
+                                          "DA_KEYCLOAK_MAX_ATTEMPTS": "4"}, clear=False):
+            cfg = ku.settings()
+        self.assertEqual(cfg["retry_delays"], ku.retry_plan(120, 1))
+        self.assertEqual(cfg["max_attempts"], 4)
+
+    def test_both_steps_wait_by_the_plan_and_take_what_was_never_tried_first(self):
+        wait = "make_interval(secs => (CAST(:delays AS integer[]))[LEAST("
+        self.assertIn("k.updated_at < now() - " + wait + "k.attempts, :steps)])", ku.PENDING)
+        self.assertIn("invite_at < now() - " + wait + "invite_attempts, :steps)])", ku.INVITES_PENDING)
+        self.assertIn("ORDER BY (k.internal_record_id IS NOT NULL), d.created_at", ku.PENDING)
+        self.assertIn("ORDER BY (invite_status = 'FAILED'), updated_at", ku.INVITES_PENDING)
 
 
 if __name__ == "__main__":
