@@ -362,6 +362,7 @@ class KeycloakAdmin:
         self._token: str | None = None
         self._expires = 0.0
         self._clients: dict[str, str] = {}
+        self._roles: dict[tuple[str | None, str], dict] = {}
 
     def _bearer(self) -> str:
         if self._token and time.time() < self._expires - 30:
@@ -429,18 +430,46 @@ class KeycloakAdmin:
         if response.status_code >= 400:
             raise ValueError(f"Keycloak refused the attribute {name} ({response.status_code}): {_reason(response)}")
 
+    def has_credentials(self, user_id: str) -> bool:
+        """Whether the account has anything to sign in with (a password, a
+        one-time code device, ...). When Keycloak does not say, the answer is
+        yes: nobody is sent a set-password mail on a guess."""
+        response = self._call("GET", f"/users/{user_id}/credentials")
+        return response.status_code != 200 or bool(response.json())
+
+    def _role(self, client: str | None, role: str) -> dict:
+        """Keycloak's own record of a role. The name is taken as written when
+        Keycloak has it; otherwise the one role whose name differs only in
+        upper and lower case is used, and the difference is logged."""
+        key = (client, role)
+        if key in self._roles:
+            return self._roles[key]
+        roles_path = f"/clients/{self._client_uuid(client)}/roles" if client else "/roles"
+        where = f" on client {client!r}" if client else ""
+        found = self._call("GET", f"{roles_path}/{role}")
+        if found.status_code < 400:
+            self._roles[key] = found.json()
+            return self._roles[key]
+        listed = self._call("GET", roles_path, params={"search": role})
+        alike = [r for r in (listed.json() if listed.status_code == 200 else [])
+                 if str(r.get("name") or "").casefold() == role.casefold()]
+        if not alike:
+            raise ValueError(f"Keycloak has no role {role!r}{where}")
+        if len(alike) > 1:
+            names = ", ".join(repr(n) for n in sorted(r["name"] for r in alike))
+            raise ValueError(f"Keycloak has no role {role!r}{where}, and more than one that differs only "
+                             f"in upper and lower case ({names}): write the name exactly in DA_KEYCLOAK_ROLES")
+        _logger.warning("Keycloak has no role %r%s; giving %r, which differs only in upper and lower case. "
+                        "Correct the name in DA_KEYCLOAK_ROLES.", role, where, alike[0]["name"])
+        self._roles[key] = alike[0]
+        return alike[0]
+
     def give_roles(self, user_id: str, roles: list[tuple[str | None, str]]) -> None:
         for client, role in roles:
-            if client:
-                client_uuid = self._client_uuid(client)
-                found = self._call("GET", f"/clients/{client_uuid}/roles/{role}")
-                target = f"/users/{user_id}/role-mappings/clients/{client_uuid}"
-            else:
-                found = self._call("GET", f"/roles/{role}")
-                target = f"/users/{user_id}/role-mappings/realm"
-            if found.status_code >= 400:
-                raise ValueError(f"Keycloak has no role {role!r}" + (f" on client {client!r}" if client else ""))
-            response = self._call("POST", target, json=[found.json()])
+            found = self._role(client, role)
+            target = (f"/users/{user_id}/role-mappings/clients/{self._client_uuid(client)}" if client
+                      else f"/users/{user_id}/role-mappings/realm")
+            response = self._call("POST", target, json=[found])
             if response.status_code >= 400:
                 raise ValueError(f"Keycloak refused the role {role!r} ({response.status_code}): {_reason(response)}")
 
@@ -490,6 +519,11 @@ def ensure_user(admin: KeycloakAdmin, record: dict, cfg: dict) -> tuple[str, str
             user = admin.find(email=wanted.get("email", "")) if wanted.get("email") else None
             if user is None:
                 raise ValueError("Keycloak says the user exists, and no user has this DA-ID or this email")
+    elif not admin.has_credentials(user["id"]):
+        # Nobody can sign in to this account yet: an earlier run made it under the
+        # DA-ID and failed before its invite mail (a role Keycloak did not have,
+        # say). It is still ours to finish, so it gets its mail.
+        status = "CREATED"
     value = wanted["attributes"][cfg["attribute"]][0]
     held = (user.get("attributes") or {}).get(cfg["attribute"]) or []
     if held and held != [value]:

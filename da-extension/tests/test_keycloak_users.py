@@ -24,6 +24,10 @@ class Admin:
         self.users = {u["id"]: u for u in users or []}
         self.keeps_attribute, self.taken_emails = keeps_attribute, set(taken_emails)
         self.created, self.roles = [], []
+        self.can_sign_in = set()  # ids of accounts that have a sign-in secret
+
+    def has_credentials(self, user_id):
+        return user_id in self.can_sign_in
 
     def find(self, **query):
         (key, value), = query.items()
@@ -108,10 +112,27 @@ class EnsureUserTests(unittest.TestCase):
 
     def test_a_username_keycloak_already_has_is_linked_not_created_again(self):
         admin = Admin([{"id": "kc-9", "username": "DA-1000000001", "attributes": {}}])
+        admin.can_sign_in.add("kc-9")
         user_id, status = ku.ensure_user(admin, RECORD, CFG)
         self.assertEqual((user_id, status), ("kc-9", "LINKED"))
         self.assertEqual(admin.created, [])
         self.assertEqual(admin.users["kc-9"]["attributes"], {"da_record_id": ["rec-1"]})
+
+    def test_an_account_under_the_da_id_that_nobody_can_sign_in_to_yet_is_still_ours_to_invite(self):
+        # An earlier run made the account and failed before its invite mail (a role Keycloak did not
+        # have, say). Found again by its DA-ID it used to count as Keycloak's own, and was never mailed.
+        admin = Admin([{"id": "kc-9", "username": "DA-1000000001", "attributes": {"da_record_id": ["rec-1"]}}])
+        user_id, status = ku.ensure_user(admin, RECORD, CFG)
+        self.assertEqual((user_id, status), ("kc-9", "CREATED"))
+        self.assertEqual(admin.created, [])
+        self.assertEqual(ku.invite_status_for(RECORD, status, INVITE), "PENDING")
+
+    def test_an_account_found_by_its_email_is_never_ours_to_invite(self):
+        admin = Admin([{"id": "kc-3", "username": "almaz", "email": "almaz.kassa@example.org", "attributes": {}}],
+                      taken_emails={"almaz.kassa@example.org"})
+        _user_id, status = ku.ensure_user(admin, RECORD, CFG)  # kc-3 has no sign-in secret either
+        self.assertEqual(status, "LINKED")
+        self.assertIsNone(ku.invite_status_for(RECORD, status, INVITE))
 
     def test_an_email_keycloak_already_has_links_that_account(self):
         admin = Admin([{"id": "kc-3", "username": "almaz", "email": "almaz.kassa@example.org", "attributes": {}}],
@@ -134,6 +155,7 @@ class EnsureUserTests(unittest.TestCase):
     def test_running_again_for_the_same_record_changes_nothing(self):
         admin = Admin()
         first = ku.ensure_user(admin, RECORD, CFG)
+        admin.can_sign_in.add(first[0])  # the person used the invite mail
         second = ku.ensure_user(admin, RECORD, CFG)
         self.assertEqual((first[1], second[1], first[0]), ("CREATED", "LINKED", second[0]))
         self.assertEqual(len(admin.created), 1)
@@ -616,6 +638,152 @@ class RetryPlanTests(unittest.TestCase):
         self.assertIn("invite_at < now() - " + wait + "invite_attempts, :steps)])", ku.INVITES_PENDING)
         self.assertIn("ORDER BY (k.internal_record_id IS NOT NULL), d.created_at", ku.PENDING)
         self.assertIn("ORDER BY (invite_status = 'FAILED'), updated_at", ku.INVITES_PENDING)
+
+
+class RoleNameTests(unittest.TestCase):
+    """A role is found whatever its upper and lower case. On 8 Dec 2026 the
+    oan-client role "executive" became "Executive" in Keycloak, the setting
+    still said "oan-client:executive", and every new Executive Officer got an
+    account without that role and without the invite mail."""
+
+    def realm(self, names):
+        mapped = []
+
+        def answers(request: httpx.Request) -> httpx.Response:
+            path = request.url.path.split("/admin/realms/staff", 1)[1]
+            if path == "/clients":
+                return httpx.Response(200, json=[{"id": "c-1", "clientId": request.url.params["clientId"]}])
+            if path in ("/clients/c-1/roles", "/roles"):
+                wanted = request.url.params.get("search", "").lower()
+                return httpx.Response(200, json=[{"id": "r-" + n, "name": n} for n in names if wanted in n.lower()])
+            if path.startswith(("/clients/c-1/roles/", "/roles/")):
+                name = path.rsplit("/", 1)[1]
+                return httpx.Response(200, json={"id": "r-" + name, "name": name}) if name in names else httpx.Response(404, json={})
+            if request.method == "POST" and "/role-mappings/" in path:
+                mapped.append((path, [r["name"] for r in json.loads(request.content)]))
+                return httpx.Response(204)
+            return httpx.Response(404, json={})
+
+        admin, _, calls = keycloak(answers)
+        return admin, mapped, calls
+
+    def test_a_role_written_in_another_case_is_found_and_given(self):
+        admin, mapped, _ = self.realm(["Executive", "Supervisor"])
+        with self.assertLogs("da-keycloak-users", level="WARNING") as logs:
+            admin.give_roles("kc-1", [("oan-client", "executive")])
+        self.assertEqual(mapped, [("/users/kc-1/role-mappings/clients/c-1", ["Executive"])])
+        self.assertTrue(any("'executive'" in line and "'Executive'" in line for line in logs.output))
+
+    def test_a_role_written_as_keycloak_has_it_needs_no_search(self):
+        admin, mapped, calls = self.realm(["Executive", "executive"])
+        admin.give_roles("kc-1", [("oan-client", "executive")])
+        self.assertEqual(mapped[0][1], ["executive"])  # the exact name wins over one that differs in case
+        self.assertFalse(any("search" in str(c.url) for c in calls))
+
+    def test_a_role_keycloak_does_not_have_in_any_case_is_reported(self):
+        admin, mapped, _ = self.realm(["Supervisor", "Executive Assistant"])
+        with self.assertRaises(ValueError) as raised:
+            admin.give_roles("kc-1", [("oan-client", "executive")])
+        self.assertIn("Keycloak has no role 'executive' on client 'oan-client'", str(raised.exception))
+        self.assertEqual(mapped, [])
+
+    def test_two_roles_that_differ_only_in_case_are_not_guessed_between(self):
+        admin, mapped, _ = self.realm(["Executive", "EXECUTIVE"])
+        with self.assertRaises(ValueError) as raised:
+            admin.give_roles("kc-1", [("oan-client", "executive")])
+        self.assertIn("'EXECUTIVE', 'Executive'", str(raised.exception))
+        self.assertEqual(mapped, [])
+
+    def test_a_realm_role_is_found_the_same_way(self):
+        admin, mapped, _ = self.realm(["Offline_Access"])
+        with self.assertLogs("da-keycloak-users", level="WARNING"):
+            admin.give_roles("kc-1", [(None, "offline_access")])
+        self.assertEqual(mapped, [("/users/kc-1/role-mappings/realm", ["Offline_Access"])])
+
+    def test_the_same_role_is_looked_up_once_in_a_run(self):
+        admin, mapped, calls = self.realm(["Executive"])
+        with self.assertLogs("da-keycloak-users", level="WARNING") as logs:
+            admin.give_roles("kc-1", [("oan-client", "executive")])
+            admin.give_roles("kc-2", [("oan-client", "executive")])
+        self.assertEqual(len(mapped), 2)
+        self.assertEqual(sum("search" in str(c.url) for c in calls), 1)
+        self.assertEqual(len(logs.output), 1)
+
+
+class WhoCanSignInTests(unittest.TestCase):
+    def test_an_account_without_a_sign_in_secret_has_no_credentials(self):
+        admin, _, calls = keycloak(lambda request: httpx.Response(200, json=[]))
+        self.assertFalse(admin.has_credentials("kc-1"))
+        self.assertTrue(calls[-1].url.path.endswith("/users/kc-1/credentials"))
+
+    def test_an_account_with_a_password_has(self):
+        admin, _, _ = keycloak(lambda request: httpx.Response(200, json=[{"type": "password"}]))
+        self.assertTrue(admin.has_credentials("kc-1"))
+
+
+class MailAfterAFailedFirstRunTests(unittest.TestCase):
+    """The whole case: the role is missing, then it is there."""
+
+    def realm(self, roles):
+        users, mailed = {}, []
+
+        def answers(request: httpx.Request) -> httpx.Response:
+            path = request.url.path.split("/admin/realms/staff", 1)[1]
+            if path == "/clients":
+                return httpx.Response(200, json=[{"id": "c-1", "clientId": "oan-client"}])
+            if path == "/clients/c-1/roles":
+                return httpx.Response(200, json=[{"id": n, "name": n} for n in roles])
+            if path.startswith("/clients/c-1/roles/"):
+                name = path.rsplit("/", 1)[1]
+                return httpx.Response(200, json={"id": name, "name": name}) if name in roles else httpx.Response(404, json={})
+            if path == "/users" and request.method == "GET":
+                name = request.url.params.get("username")
+                return httpx.Response(200, json=[u for u in users.values() if name and u["username"] == name.lower()])
+            if path == "/users":
+                user = {**json.loads(request.content), "id": f"kc-{len(users) + 1}"}
+                user["username"] = user["username"].lower()
+                users[user["id"]] = user
+                return httpx.Response(201, headers={"Location": str(request.url) + "/" + user["id"]})
+            user_id = path.split("/")[2]
+            if path.endswith("/credentials"):
+                return httpx.Response(200, json=[])
+            if path.endswith("/execute-actions-email"):
+                mailed.append(user_id)
+                return httpx.Response(204)
+            if "/role-mappings/" in path:
+                users[user_id].setdefault("roles", []).extend(r["name"] for r in json.loads(request.content))
+                return httpx.Response(204)
+            if request.method == "PUT":
+                users[user_id].update(json.loads(request.content))
+                return httpx.Response(204)
+            return httpx.Response(200, json=users[user_id])
+
+        return answers, users, mailed
+
+    def one_run(self, answers):
+        def handle(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/token"):
+                return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
+            return answers(request)
+
+        cfg = {**INVITE, "roles": {"SUPERVISOR": ["oan-client:Field Supervisor"]}}
+        conn = RunConn([person(1)])
+        ku.sync_pending(Engine(conn), cfg, admin=ku.KeycloakAdmin(cfg, httpx.Client(transport=httpx.MockTransport(handle))))
+        return conn
+
+    def test_the_account_waits_for_its_mail_once_the_role_is_there(self):
+        roles = []
+        answers, users, mailed = self.realm(roles)
+        with self.assertLogs("da-keycloak-users", level="ERROR"):
+            first = self.one_run(answers)
+        self.assertEqual([(r["status"], r["invite"]) for r in first.records], [("FAILED", None)])
+        self.assertIn("Keycloak has no role 'Field Supervisor' on client 'oan-client'", first.records[0]["error"])
+        self.assertEqual((len(users), mailed), (1, []))  # the account is there, without the role and without a mail
+
+        roles.append("Field Supervisor")  # an administrator creates the role
+        second = self.one_run(answers)
+        self.assertEqual([(r["status"], r["invite"]) for r in second.records], [("CREATED", "PENDING")])
+        self.assertEqual((len(users), users["kc-1"]["roles"]), (1, ["Field Supervisor"]))  # no second account
 
 
 if __name__ == "__main__":

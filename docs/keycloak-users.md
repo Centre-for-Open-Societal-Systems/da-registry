@@ -49,7 +49,11 @@ default).
 
 A username or an email Keycloak already has is not created again: the
 attribute and the roles are put on that account, and its password is left
-alone. An account that already carries another record's id is not touched:
+alone. One case is still invited: an account under the record's DA-ID that has
+nothing to sign in with (Users > Credentials is empty). An earlier run made
+it and failed before its mail, for example on a role Keycloak did not have,
+so once the record succeeds its row says `CREATED` and the mail is sent. An
+account found by its email under another username is never mailed. An account that already carries another record's id is not touched:
 the record fails with the reason, because two people in the register share an
 email. The registry refuses a shared email when a record is saved (README,
 "One email and one phone number per person"), but it compares only active
@@ -106,7 +110,7 @@ An approval never waits for Keycloak and never fails because of it.
 | Setting | Meaning |
 |---|---|
 | `DA_KEYCLOAK_USERS_ENABLED` | `true` to switch it on |
-| `DA_KEYCLOAK_ROLES` | JSON, position code → roles; `*` is every position. A role is `client-id:Role name` or a realm role: `{"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}` |
+| `DA_KEYCLOAK_ROLES` | JSON, position code → roles; `*` is every position. A role is `client-id:Role name` or a realm role: `{"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}`. Write a name as Keycloak has it. A name that differs only in upper and lower case (`executive` for `Executive`) is still found, with a warning in the worker's log (`Keycloak has no role 'executive' ...; giving 'Executive'`) |
 | `DA_KEYCLOAK_INVITE_EMAIL` | On unless `false`: Keycloak mails each new account a link to set its own password (see "The invite mail"). Needs the realm's email settings. |
 | `DA_KEYCLOAK_INVITE_ACTIONS` | Default `UPDATE_PASSWORD`; comma separated Keycloak required actions, for example `UPDATE_PASSWORD,VERIFY_EMAIL` |
 | `DA_KEYCLOAK_INVITE_LINK_SECONDS` | How long the link works. Default 259200 (3 days) |
@@ -139,7 +143,8 @@ retry it, delete its row. Common reasons:
 | `last_error` | What to do |
 |---|---|
 | `Keycloak did not keep the attribute 'da_record_id': add it to the realm's user profile` | Step 2 above |
-| `Keycloak has no role ...` / `Keycloak has no client ...` | Correct `DA_KEYCLOAK_ROLES`, or create the role |
+| `Keycloak has no role ...` / `Keycloak has no client ...` | Correct `DA_KEYCLOAK_ROLES`, or create the role. The record is tried again by itself and the person then gets the invite mail |
+| `Keycloak has no role ..., and more than one that differs only in upper and lower case (...)` | Write the role's name in `DA_KEYCLOAK_ROLES` exactly as Keycloak has it |
 | `the Keycloak account '...' already belongs to another record (...): two people cannot share an email` | Correct the email of one of the two records, then delete the failed row |
 | `Keycloak refused the user (400): ...` | The record's name or email does not pass the realm's user profile rules |
 | `POST /users answered 500: ...` (or another request) | Keycloak failed on this record's request; what it said follows the colon. If every record shows it, look at Keycloak itself |
