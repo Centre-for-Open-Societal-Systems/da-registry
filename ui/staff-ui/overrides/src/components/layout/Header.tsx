@@ -1,6 +1,9 @@
 "use client";
-// DA override of the upstream header: the registry name shows beside a wide logo too
-// (upstream hides it, expecting a wide logo to carry the name itself).
+// DA override of the upstream header. Copied from OpenG2P/registry-platform,
+// ui/staff-ui/src/components/layout/Header.tsx at 29d2a2397ef9 (the ref pinned in deps.json).
+// Changes: the registry name shows beside a wide logo too (upstream hides it, expecting a
+// wide logo to carry the name itself), so the wide logo gets a gap and a width limit.
+// When deps.json moves, compare this file with the new upstream one.
 import Image from "next/image";
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
@@ -36,13 +39,13 @@ export default function Header() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                             src={logoSrc}
-                            alt="Registry Logo"
+                            alt=""
                             className="h-12 max-h-full w-auto max-w-[40%] shrink-0 object-contain object-left sm:h-14"
                         />
                     ) : (
                         <Image
                             src={logoSrc}
-                            alt="Registry Logo"
+                            alt=""
                             width={40}
                             height={40}
                             className="h-8 w-8 shrink-0 object-contain sm:h-10 sm:w-10"
