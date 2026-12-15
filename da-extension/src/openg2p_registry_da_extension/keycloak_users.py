@@ -32,11 +32,18 @@ It is off unless DA_KEYCLOAK_USERS_ENABLED is "true", so a deployment does
 nothing until the service account has the rights and the settings are in.
 
 When it runs: after the platform's worker task that gives a record its DA-ID,
-and every DA_KEYCLOAK_RETRY_SECONDS for what failed (Keycloak down, a missing
-right). What was done is kept in the table da_keycloak_users, one row per
-record, so a record is not sent twice and a failure can be read
-(status FAILED, last_error). A record that failed DA_KEYCLOAK_MAX_ATTEMPTS
-times is left for an administrator.
+and every DA_KEYCLOAK_RETRY_SECONDS for what is due. What was done is kept in
+the table da_keycloak_users, one row per record, so a record is not sent twice
+and a failure can be read (status FAILED, last_error).
+
+A failure, of an account or of a mail, is tried again after a wait that grows
+(retry_plan: 2 minutes, 5, 15, 1 hour, 3 hours, then every 6 hours) for
+DA_KEYCLOAK_RETRY_DAYS, then left for an administrator. One record never holds
+up the others: Keycloak refusing a record's request (403, 5xx) is that
+record's failure and the run goes on; three in a row stop the run, which
+carries on next time with the records never tried first. Keycloak out of reach
+(no connection, no token) touches no record and counts no try. Why the last
+run stopped, and since when, is the one row of the table da_keycloak_runs.
 
 Not covered: a later change of name, email or position is not carried to
 Keycloak, and an account is not disabled when its record stops being active.
@@ -70,8 +77,12 @@ Settings (environment of the celery worker):
                                   or "realm role":
                                   {"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}
   DA_KEYCLOAK_BATCH               records per run, default 25
-  DA_KEYCLOAK_MAX_ATTEMPTS        default 10
-  DA_KEYCLOAK_RETRY_SECONDS       default 600
+  DA_KEYCLOAK_RETRY_SECONDS       default 600: how often it looks again, and
+                                  the first wait after a failure
+  DA_KEYCLOAK_RETRY_DAYS          default 7: for how long a failure is tried
+                                  again
+  DA_KEYCLOAK_MAX_ATTEMPTS        optional cap on the tries; by default one
+                                  more than the retry plan has waits
 """
 
 from __future__ import annotations
@@ -93,6 +104,14 @@ TABLE = "da_keycloak_users"
 TRIGGER_TASKS = frozenset({"functional_id_allocation_worker", "functional_id_updation_worker"})
 # One run at a time across worker processes and replicas.
 _ADVISORY_LOCK = 760417211
+# One row: when the last run was, and why it stopped if it did (RUN_OUTCOME).
+RUNS_TABLE = "da_keycloak_runs"
+# Keycloak refusing this many records (or mails) in a row is Keycloak's trouble,
+# not theirs: the run stops there and goes on at the next one.
+STOP_AFTER = 3
+# The waits between the tries of one failure, in seconds; the last is repeated
+# until DA_KEYCLOAK_RETRY_DAYS are covered (retry_plan).
+RETRY_STEPS = (120, 300, 900, 3600, 10800, 21600)
 
 CREATE_TABLE = f"""
     CREATE TABLE IF NOT EXISTS "public"."{TABLE}" (
@@ -132,8 +151,8 @@ PENDING = f"""
       AND d.functional_record_id IS NOT NULL AND d.functional_record_id NOT LIKE 'TEMP-%'
       AND (k.internal_record_id IS NULL
            OR (k.status = 'FAILED' AND k.attempts < :max_attempts
-               AND k.updated_at < now() - make_interval(secs => :retry_seconds)))
-    ORDER BY d.created_at
+               AND k.updated_at < now() - make_interval(secs => (CAST(:delays AS integer[]))[LEAST(k.attempts, :steps)])))
+    ORDER BY (k.internal_record_id IS NOT NULL), d.created_at
     LIMIT :batch
 """
 
@@ -161,8 +180,8 @@ INVITES_PENDING = f"""
     WHERE keycloak_user_id IS NOT NULL
       AND (invite_status = 'PENDING'
            OR (invite_status = 'FAILED' AND invite_attempts < :max_attempts
-               AND invite_at < now() - make_interval(secs => :retry_seconds)))
-    ORDER BY updated_at
+               AND invite_at < now() - make_interval(secs => (CAST(:delays AS integer[]))[LEAST(invite_attempts, :steps)])))
+    ORDER BY (invite_status = 'FAILED'), updated_at
     LIMIT :batch
 """
 
@@ -173,9 +192,43 @@ INVITE_OUTCOME = f"""
 """
 
 
+CREATE_RUNS_TABLE = f"""
+    CREATE TABLE IF NOT EXISTS "public"."{RUNS_TABLE}" (
+        id INTEGER PRIMARY KEY,
+        last_run_at TIMESTAMP,
+        last_ok_at TIMESTAMP,
+        stopped_reason TEXT,
+        stopped_since TIMESTAMP
+    )
+"""
+
+# The one row of the last run. A run that stopped keeps its reason, and the
+# time since which runs have been stopping; a run that did not clears both.
+RUN_OUTCOME = f"""
+    INSERT INTO "public"."{RUNS_TABLE}" AS r (id, last_run_at, last_ok_at, stopped_reason, stopped_since)
+    VALUES (1, now(),
+            CASE WHEN CAST(:reason AS TEXT) IS NULL THEN now() END,
+            CAST(:reason AS TEXT),
+            CASE WHEN CAST(:reason AS TEXT) IS NULL THEN NULL ELSE now() END)
+    ON CONFLICT (id) DO UPDATE SET
+        last_run_at = now(),
+        last_ok_at = CASE WHEN EXCLUDED.stopped_reason IS NULL THEN now() ELSE r.last_ok_at END,
+        stopped_since = CASE WHEN EXCLUDED.stopped_reason IS NULL THEN NULL
+                             ELSE COALESCE(r.stopped_since, now()) END,
+        stopped_reason = EXCLUDED.stopped_reason
+"""
+
+
 class KeycloakUnavailable(RuntimeError):
-    """Keycloak could not be reached or refused the service account: nothing
-    about the record is wrong, so the run stops and no attempt is counted."""
+    """Keycloak could not be reached, or gave the service account no token:
+    nothing about a record is wrong, so the run stops, no record is touched and
+    no attempt is counted. The reason is kept in the runs table."""
+
+
+class KeycloakRefused(RuntimeError):
+    """Keycloak answered one admin request with 401, 403 or 5xx. That may be
+    this record's trouble or Keycloak's: the record fails with the reason and
+    the run goes on; STOP_AFTER of them in a row stop the run."""
 
 
 def _text(name: str, default: str = "") -> str:
@@ -189,11 +242,36 @@ def _number(name: str, default: int) -> int:
         return default
 
 
+def retry_plan(first_seconds: int, days: int) -> list[int]:
+    """The waits between the tries of one failure, in seconds: RETRY_STEPS (none
+    shorter than `first_seconds`), then the last step again until `days` are
+    covered. A failure is given up after one more try than there are waits."""
+    delays = [max(int(first_seconds), step) for step in RETRY_STEPS]
+    total, wanted = sum(delays), max(int(days), 1) * 86400
+    while total < wanted:
+        delays.append(delays[-1])
+        total += delays[-1]
+    return delays
+
+
+def _delays(cfg: dict) -> list[int]:
+    return list(cfg.get("retry_delays") or retry_plan(cfg.get("retry_seconds") or RETRY_STEPS[0], 7))
+
+
+def _due(cfg: dict) -> dict:
+    """The parameters of PENDING and INVITES_PENDING."""
+    delays = _delays(cfg)
+    return {"max_attempts": cfg.get("max_attempts") or len(delays) + 1, "delays": delays, "steps": len(delays),
+            "batch": cfg["batch"]}
+
+
 def settings() -> dict:
     from .register_domain.services.awe_service_token import service_token_settings
 
     shared = service_token_settings()
     token_url = _text("DA_KEYCLOAK_TOKEN_URL", shared["token_url"])
+    retry_seconds = _number("DA_KEYCLOAK_RETRY_SECONDS", 600)
+    delays = retry_plan(retry_seconds, _number("DA_KEYCLOAK_RETRY_DAYS", 7))
     return {
         "enabled": _text("DA_KEYCLOAK_USERS_ENABLED").lower() == "true",
         "token_url": token_url,
@@ -210,8 +288,10 @@ def settings() -> dict:
         "invite_client_id": _text("DA_KEYCLOAK_INVITE_CLIENT_ID"),
         "invite_redirect_uri": _text("DA_KEYCLOAK_INVITE_REDIRECT_URI"),
         "batch": _number("DA_KEYCLOAK_BATCH", 25),
-        "max_attempts": _number("DA_KEYCLOAK_MAX_ATTEMPTS", 10),
-        "retry_seconds": _number("DA_KEYCLOAK_RETRY_SECONDS", 600),
+        # One more try than the plan has waits, unless a number is set.
+        "max_attempts": _number("DA_KEYCLOAK_MAX_ATTEMPTS", len(delays) + 1),
+        "retry_seconds": retry_seconds,
+        "retry_delays": delays,
     }
 
 
@@ -313,12 +393,14 @@ class KeycloakAdmin:
         except httpx.HTTPError as error:
             raise KeycloakUnavailable(f"{method} {path} failed: {error}") from error
         if response.status_code in (401, 403):
-            raise KeycloakUnavailable(
+            raise KeycloakRefused(
                 f"the service account may not {method} {path.split('?')[0]} ({response.status_code}): "
                 "it needs the realm-management roles manage-users, view-users, query-users and view-clients"
             )
         if response.status_code >= 500:
-            raise KeycloakUnavailable(f"{method} {path.split('?')[0]} answered {response.status_code}")
+            said = _reason(response)
+            raise KeycloakRefused(f"{method} {path.split('?')[0]} answered {response.status_code}"
+                                  + (f": {said}" if said and said != "{}" else ""))
         return response
 
     def find(self, **query: str) -> dict | None:
@@ -444,25 +526,37 @@ def add_invite_columns(conn) -> None:
         conn.commit()
 
 
-def send_invites(conn, admin: KeycloakAdmin, cfg: dict) -> int:
+def send_waiting_invites(conn, admin: KeycloakAdmin, cfg: dict) -> tuple[int, str | None]:
     """Send the invite mail of every account that waits for one, up to a
-    batch; returns how many were sent. A mail that fails is recorded with its
-    reason and tried again later; it never undoes the account."""
-    rows = conn.execute(text(INVITES_PENDING), {
-        "max_attempts": cfg["max_attempts"], "retry_seconds": cfg["retry_seconds"], "batch": cfg["batch"],
-    }).mappings().all()
-    sent = 0
+    batch: (how many were sent, why the step stopped or None). A mail that
+    fails is recorded with its reason and tried again by the retry plan; it
+    never undoes the account. Keycloak out of reach stops the step and counts
+    no attempt; so do STOP_AFTER mails refused in a row (no SMTP, most often),
+    which are recorded."""
+    rows = conn.execute(text(INVITES_PENDING), _due(cfg)).mappings().all()
+    sent, refused = 0, 0
     for row in rows:
         outcome = {"id": row["internal_record_id"], "status": "SENT", "error": None}
         try:
             admin.send_invite(row["keycloak_user_id"])
-            sent += 1
-        except Exception as error:  # noqa: BLE001 - Keycloak down, no SMTP, a missing right: all tried again
+            sent, refused = sent + 1, 0
+        except KeycloakUnavailable as error:
+            _logger.warning("Keycloak users: invite mails stopped, %s (runs again later)", error)
+            return sent, str(error)[:500]
+        except Exception as error:  # noqa: BLE001 - no SMTP, a missing right, a user gone: tried again later
             outcome["status"], outcome["error"] = "FAILED", str(error)[:500]
+            refused = refused + 1 if isinstance(error, KeycloakRefused) else 0
             _logger.error("Keycloak invite mail for %s failed: %s", row["functional_record_id"], outcome["error"])
         conn.execute(text(INVITE_OUTCOME), outcome)
         conn.commit()
-    return sent
+        if refused >= STOP_AFTER:
+            return sent, f"Keycloak refused {STOP_AFTER} mails in a row, the last: {outcome['error']}"[:500]
+    return sent, None
+
+
+def send_invites(conn, admin: KeycloakAdmin, cfg: dict) -> int:
+    """send_waiting_invites, for a caller that wants only how many were sent."""
+    return send_waiting_invites(conn, admin, cfg)[0]
 
 
 def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = None) -> dict:
@@ -475,15 +569,14 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
             return counts  # another worker is at it
         try:
             conn.execute(text(CREATE_TABLE))
+            conn.execute(text(CREATE_RUNS_TABLE))
             conn.commit()
             add_invite_columns(conn)
-            rows = conn.execute(text(PENDING), {
-                "max_attempts": cfg["max_attempts"], "retry_seconds": cfg["retry_seconds"], "batch": cfg["batch"],
-            }).mappings().all()
+            rows = conn.execute(text(PENDING), _due(cfg)).mappings().all()
             if not rows and not cfg.get("invite_email"):
                 return counts
             admin = admin or KeycloakAdmin(cfg)
-            reachable = True
+            stopped, refused = None, 0
             for row in rows:
                 record = dict(row)
                 outcome = {"id": record["internal_record_id"], "da_id": record["functional_record_id"],
@@ -491,19 +584,30 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
                 try:
                     outcome["user_id"], outcome["status"] = ensure_user(admin, record, cfg)
                     outcome["invite"] = invite_status_for(record, outcome["status"], cfg)
+                    refused = 0
                 except KeycloakUnavailable as error:
-                    _logger.warning("Keycloak users: stopped, %s (runs again later)", error)
-                    reachable = False
+                    # Out of reach: no record is at fault, none is touched, no attempt is counted.
+                    stopped = str(error)[:500]
                     break
                 except Exception as error:  # noqa: BLE001 - one record's failure must not stop the others
                     outcome["error"] = str(error)[:500]
+                    # Keycloak refusing one record is that record's failure too: it is recorded and waits
+                    # its turn again, so it can never keep the records after it from their account.
+                    refused = refused + 1 if isinstance(error, KeycloakRefused) else 0
                     _logger.error("Keycloak user for %s failed: %s", record["functional_record_id"], outcome["error"])
                 conn.execute(text(RECORD_OUTCOME), outcome)
                 conn.commit()
                 counts[outcome["status"]] += 1
+                if refused >= STOP_AFTER:
+                    stopped = f"Keycloak refused {STOP_AFTER} records in a row, the last: {outcome['error']}"[:500]
+                    break
             # After the accounts: the invite mails, of this run and of earlier ones that failed.
-            if reachable and cfg.get("invite_email"):
-                counts["INVITED"] = send_invites(conn, admin, cfg)
+            if stopped is None and cfg.get("invite_email"):
+                counts["INVITED"], stopped = send_waiting_invites(conn, admin, cfg)
+            if stopped is not None:
+                _logger.warning("Keycloak users: stopped, %s (runs again later)", stopped)
+            conn.execute(text(RUN_OUTCOME), {"reason": stopped})
+            conn.commit()
         finally:
             conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": _ADVISORY_LOCK})
             conn.commit()
