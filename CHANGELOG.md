@@ -8,6 +8,24 @@ the git log and the pull requests.
 
 ### Added
 
+- A development agent can be made **Inactive**, and Active again, without deleting the record. The record section
+  at the top of a DA's page is now the platform's record header (name, DA-ID, status and the reason for it; the same
+  header the Crop Sown register has). The header names no picture, so the staff UI hides its empty picture slot
+  (`ui/staff-ui/overrides/src/oan/widgets/register.ts`): the photo stays in Personal details. A change request on
+  the header carries `record_status` and
+  `record_status_reason` (`meta_data/zz-oan/97f_record_status.sql`). An inactive person keeps their DA-ID and history
+  and leaves the default list, search and export. Rules (`register_domain/services/record_status.py`): Inactive
+  needs a reason; a person whom active people still report to cannot be made inactive; Active again is refused while
+  someone else holds the person's Fayda ID, email or phone number; the request changes nothing else. Archived is not
+  offered. Like every other DA change it is applied without an approval in the registry: it is approved in DA
+  Services, which sends it (decision of 15 Dec 2026). Until people lose `changeRequest:create` in the registry, anyone
+  who holds it can make a DA inactive from the portal. API: `docs/da-services-staff-api.md` §5.2.
+- The Keycloak account follows the record's status: within `DA_KEYCLOAK_RETRY_SECONDS` the worker disables the account
+  of a person who is no longer active and ends its sessions, and enables it again when the person is active again
+  (`keycloak_users.py`). Only an account under the record's own DA-ID is touched, and only one this code disabled is
+  enabled again. New columns on `da_keycloak_users`, added by the worker itself: `account_closed`, `account_error`,
+  `account_at`. `DA_KEYCLOAK_FOLLOW_STATUS=false` switches it off. See "A person who is made inactive" in
+  `docs/keycloak-users.md`.
 - A production release from `main`: `ci/deploy/oan-chart-prod.json` pins the staging rc ATI runs (`1.0.1-staging.1`)
   with ATI's values from oan-helm `environments/ati`, and a new operator job (`Jenkinsfile.operator`, on `main` only)
   with the actions `prod-dry-run` and `prod-deploy` deploys it to ATI (`ci/pipelines/prod.groovy`,

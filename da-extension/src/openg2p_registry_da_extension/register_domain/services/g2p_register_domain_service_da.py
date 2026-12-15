@@ -11,7 +11,7 @@ from .domain_validation_utils import BIRTH_AND_JOINING_FIELDS, as_int, joined_be
 from .ethiopian_calendar import gregorian_to_ethiopic
 from ... import contact_uniqueness
 from .fayda_uniqueness import duplicate_message, find_fayda_owner
-from . import location_depth, position_rights, reporting_line, salutation_gender
+from . import location_depth, position_rights, record_status, reporting_line, salutation_gender
 from .required_fields import (
     DA_REGISTER_ID,
     _same,
@@ -58,6 +58,11 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
     async def validate_domain_attributes(self, records: list[dict]):
         sections = await load_sections(DA_REGISTER_ID) if records else []
         for record in records:
+            # A change request on the record header: the status and its reason,
+            # with rules of their own and none of the person's fields (record_status.py).
+            if change_target.get() and record_status.is_status_change(record):
+                await record_status.check(record, change_target.get())
+                continue
             self._normalise_source(record)
             self._validate_names(record)
             self._validate_fayda_fan(record)
@@ -601,6 +606,7 @@ class G2PRegisterDomainServiceDA(G2PRegisterDomainService):
         (reporting_line.py): the person reported to may have been moved or
         given another designation meanwhile."""
         await super().pre_approve(change_request, session)
+        await record_status.check_when_applied(change_request, session)
         # A renamed Master Data code (GENDER MALE -> Male) is applied as the list has it (choice_check.py).
         await move_renamed_codes_when_applied(change_request, session, lambda: load_sections(DA_REGISTER_ID))
         message = await contact_uniqueness.taken_by_change_request(change_request, session)

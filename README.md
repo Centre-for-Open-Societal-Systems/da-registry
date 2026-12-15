@@ -72,6 +72,18 @@ place, except that a reason already approved still counts while a push keeps the
 same `reports_to`. A reason is stored only when the person
 reported to is in another place.
 
+**Active and inactive.** A person who left, or a record made by mistake, is made
+Inactive, not deleted: on the record page, "Edit Details" on the header at the
+top (name, DA-ID, status), choose Inactive and write the reason. The record
+keeps its DA-ID and history and leaves the default list, search and export (use
+the status filter to see it), and the person's Keycloak account is disabled
+within a few minutes (`docs/keycloak-users.md`). The same header makes the
+person Active again. Inactive needs a reason and is refused while active people
+still report to the person; Active again is refused while someone else holds
+their Fayda ID, email or phone number. The change is applied without an approval
+in the registry, like every other DA change: it is approved in DA Services
+(`docs/da-services-staff-api.md` §5.2).
+
 ## Bulk import (CSV / Excel)
 
 Staff portal > Development Agents > Create New Submission > Import from file >

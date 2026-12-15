@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 import { HeaderSectionWidget, ParentLookupWidget, widgetRegistry } from '@openg2p/registry-widgets';
 import { FileListCellWidget } from './FileListCellWidget';
 import { FileNamesCell } from './FileNamesCell';
@@ -16,11 +16,28 @@ import { PROFILE_PHOTO_VARIANT, ProfilePhotoWidget } from './ProfilePhotoWidget'
 // "widget-variant". Every other header-section is upstream's widget, unchanged.
 type Props = { config: Record<string, unknown> } & Record<string, unknown>;
 
+function hasPicture(config: Props['config']): boolean {
+    const paths = (config['widget-data-path'] ?? {}) as Record<string, unknown>;
+    return Boolean(paths.image || paths.imageUrl);
+}
+
+// Upstream's header draws a picture slot whatever it is given. A header whose
+// metadata names no picture (the DA record header: the status and its reason;
+// the photo is in Personal details) would show an empty avatar, so the slot is
+// hidden for it. The class is the one upstream gives the header.
 function HeaderSectionOrVariant(props: Props) {
     if (props.config['widget-variant'] === PROFILE_PHOTO_VARIANT) {
         return createElement(ProfilePhotoWidget, props);
     }
-    return createElement(HeaderSectionWidget, props as never);
+    const header = createElement(HeaderSectionWidget, props as never);
+    if (hasPicture(props.config)) return header;
+    const headerClass = `header-section-widget-${props.config['widget-id']}`;
+    return createElement(
+        Fragment,
+        null,
+        header,
+        createElement('style', null, `.${headerClass} .hdr-avatar-wrapper { display: none; }`),
+    );
 }
 
 widgetRegistry.register({ widget: 'header-section', component: HeaderSectionOrVariant });
