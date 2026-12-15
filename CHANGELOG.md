@@ -134,6 +134,18 @@ the git log and the pull requests.
 
 ### Fixed
 
+- One record could keep every later record from its Keycloak account and its set-password mail. When Keycloak
+  refused a record's request (403, or a 5xx) the worker took Keycloak to be down, stopped the run without recording
+  anything and started the next run at the same record, so nobody after it got an account, and nothing in the
+  database said why. Such a record now fails with the reason and the run goes on; three refusals in a row stop the
+  run, and the next run takes the records never tried first. Keycloak out of reach (no connection, no token) still
+  touches no record, and the reason is now kept in the new one-row table `da_keycloak_runs` (`stopped_reason`,
+  `stopped_since`). A failed account or mail is tried again with growing waits (2 minutes to 6 hours) for
+  `DA_KEYCLOAK_RETRY_DAYS` (default 7) instead of ten times in twenty minutes, and a mail step that cannot reach
+  Keycloak no longer uses up the tries. A failure given up under the old limit of ten tries is tried again after this
+  change, every 6 hours until it has had the new number of tries. `docs/keycloak-users.md` has the three queries
+  that answer "why did this person get no account or no mail".
+
 - A DA or Staff record whose stored joining date is before its date of birth could not be opened ("Something went
   wrong", React error #185): the two date pickers bound each other, and the platform's date widget set each other's
   error forever. The pickers no longer bound each other (87_joining_after_birth.sql takes the bounds off; the Staff
