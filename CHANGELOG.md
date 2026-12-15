@@ -134,6 +134,16 @@ the git log and the pull requests.
 
 ### Fixed
 
+- New Executive Officers got a Keycloak account without the `oan-client` role and without the set-password mail. The
+  role `executive` was renamed `Executive` in Keycloak on 8 Dec 2026, and the dev setting (`DA_KEYCLOAK_ROLES` in
+  `ci/deploy-dev.sh`) still had the old name; it now says `oan-client:Executive`. Staging and ATI take the setting
+  from oan-helm, where it needs the same correction. Two changes keep a renamed role from doing this again
+  (`keycloak_users.py`): a role name that differs from Keycloak's only in upper and lower case is found and given,
+  with a warning in the worker's log (two roles that differ only in case are not guessed between); and an account
+  that an earlier run made and could not finish is invited once its record succeeds. Before, the retry found the
+  account under its DA-ID, took it for one Keycloak already had (`LINKED`) and never sent the mail. It is now
+  recognised by having nothing to sign in with, and its row says `CREATED`. An account found by its email under
+  another username is still never mailed. See `docs/keycloak-users.md`.
 - One record could keep every later record from its Keycloak account and its set-password mail. When Keycloak
   refused a record's request (403, or a 5xx) the worker took Keycloak to be down, stopped the run without recording
   anything and started the next run at the same record, so nobody after it got an account, and nothing in the
