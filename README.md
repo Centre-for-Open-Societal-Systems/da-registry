@@ -75,7 +75,7 @@ reported to is in another place.
 ## Bulk import (CSV / Excel)
 
 Staff portal > Development Agents > Create New Submission > Import from file >
-DA Import. Start from `import-templates/DA_Import_Template.xlsx` (drop-downs and
+DA Import. Start from **Download sample file** in the dialog, or `import-templates/DA_Import_Template.xlsx` (drop-downs and
 a "How to fill" sheet) or `.csv` (UTF-8). Old `.xls` is not supported.
 
 Each row goes through the platform's ingestion pipeline: the
@@ -159,7 +159,7 @@ and 10 digits, from the ID generator pool `staff` (`docker/local-dev/id-generato
 locally, `registry.idgenerator` in the Helm values on a cluster).
 
 Bulk import: Staff portal > Staff > Create New Submission > Import from file >
-Staff Import, from `import-templates/Staff_Import_Template.xlsx` (drop-downs, a
+Staff Import, from **Download sample file** in the dialog, or `import-templates/Staff_Import_Template.xlsx` (drop-downs, a
 "Lists" sheet and a "How to fill" sheet) or `.csv`. A row is refused with a
 readable reason, the others carry on; an accepted row waits for approval like a
 form someone typed in.
@@ -168,10 +168,10 @@ Approval. Registering a staff member, on the form or from a file, goes through
 the same two stages as a development agent (`registry.intake_form.da`). A change
 to a staff member is approved too, under the Staff register's own policy
 `registry.change_request.staff` (`awe_meta_data/50_staff_change_request.sql`):
-two stages, each with its own approver (`alex.carter`, then `nina.patel`), so no one
-person carries a change through; `admin` is on neither stage. These are the
-platform's example users: an environment's approvers are set in the AWE admin
-portal, and the seed adds its two only to a stage that has none. A change to a
+two stages (`alex.carter`, then `nina.patel`, plus `admin` on both), as for a
+registration. These are the platform's example users: an environment's approvers
+are set in the AWE admin portal, and the seed adds the two named users only to a
+stage that has none. A change to a
 development agent is still applied without an approval in the registry, because
 DA Services approves it first.
 

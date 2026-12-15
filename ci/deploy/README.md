@@ -16,6 +16,18 @@ moving branch URL and no `--reuse-values`.
 | `release`, `namespace` | the existing release `da-registry` in namespace `da-registry` |
 | `platformVersion` | registry-platform version of the chart's `openg2p-registry` dependency; must equal the images' `RP_VERSION` |
 
+## Production pin
+
+`oan-chart-prod.json` pins what production (ATI's oan-cluster, release `da-registry`, namespace `da-registry`) runs:
+an rc of oan-helm's `repository/staging/` at a full commit with its SHA-256, ATI's values
+(`environments/ati/values/{domain,hosts/da,da}.yaml`) and `install/hosts-check.sh` at one oan-helm commit with their
+SHA-256, the versions production may be upgraded from (`upgradeFrom`), and the kubeconfig credential and API server.
+`deploy-prod.sh` uses it (operator actions `prod-dry-run`, `prod-deploy` on `main`); see
+[deployment](../../docs/deployment.md#production) and [prod rollback](../../docs/prod-rollback.md).
+
+Read-only checks: `python3 ci/deploy/oan_chart.py values-files prod`, `python3 ci/deploy/oan_chart.py url prod`.
+Unit checks: `python3 -m pytest -q test/test_prod_pin.py`.
+
 ## Moving the pin to a new oan-helm release
 
 A develop build no longer installs the pinned chart: see "Chart delivery" below. The pin is the fallback for a deploy by hand, and

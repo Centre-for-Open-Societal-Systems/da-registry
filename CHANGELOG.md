@@ -8,13 +8,18 @@ the git log and the pull requests.
 
 ### Added
 
+- A production release from `main`: `ci/deploy/oan-chart-prod.json` pins the staging rc ATI runs (`1.0.1-staging.1`)
+  with ATI's values from oan-helm `environments/ati`, and a new operator job (`Jenkinsfile.operator`, on `main` only)
+  with the actions `prod-dry-run` and `prod-deploy` deploys it to ATI (`ci/pipelines/prod.groovy`,
+  `ci/deploy/deploy-prod.sh`): `--atomic`, a database backup reference required, and only from the pinned version or
+  one listed in `upgradeFrom`. Rollback runbook: `docs/prod-rollback.md`. Guard: `test/test_prod_pin.py`.
 - A second register, **Staff** (staff of the Ministry of Agriculture and the bureaus), beside the DA register and
   apart from it: its own tables, form, rules, list and file import, and a Staff ID (`STAFF-` and 10 digits). The form
   asks for the Department and the Designation, from two new Master Data lists (`STAFF_DEPARTMENT`, `STAFF_POSITION`).
   Needs, before it is used on a cluster: those two lists in the cluster's Master Data (they are in openg2p-data since
   its PR #92). See "The Staff register" in the README.
-- A change to a staff member is approved in two stages (`registry.change_request.staff`) by two different people
-  (`alex.carter`, then `nina.patel`; `admin` is on neither stage). The seed adds these two only to a stage that has no
+- A change to a staff member is approved in two stages (`registry.change_request.staff`) (`alex.carter`, then
+  `nina.patel`, plus `admin` on both, as for a registration). The seed adds the two named users only to a stage that has no
   approver, so an environment's own approvers are kept. A change to a development agent is applied without an
   approval, as before.
 - One staff member per Fayda ID, checked on every save, with a unique index on the active records. The refusal names the

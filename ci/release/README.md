@@ -21,11 +21,12 @@ Before it commits, the bot checks that each dispatched workflow declares
 `workflow_dispatch` on `develop` and on the default branch, because GitHub
 refuses the dispatch otherwise. It also stops if `staging` has no `init.yaml`.
 
-GitHub takes `pull_request_target` and `workflow_dispatch` workflows from the
-**default branch**. This repository's default branch is `main`, while
-promotions go from `develop` to `staging`. The bot runs only once
-`advance-release-version.yml` and a dispatchable `checks.yml` are on the default
-branch (or the default branch is changed to `develop`).
+The bot starts on `pull_request`, so GitHub reads the workflow from the
+promotion itself. A manual run (`workflow_dispatch`) needs the workflow on the
+**default branch**, and the bot dispatches `checks.yml` only when it is there
+too. This repository's default branch is `main`, while promotions go from
+`develop` to `staging`, so both files must reach `main` (or the default branch
+must change to `develop`).
 
 If a dispatch fails after the commit was created, do not bump again. With the
 bump still at the tip of `develop`, manually dispatch the missing workflow on

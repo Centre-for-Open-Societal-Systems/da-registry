@@ -197,17 +197,18 @@ class RegisterTests(unittest.TestCase):
 
     def test_the_default_approvers_are_seeded_once_and_an_environment_s_own_are_kept(self):
         policy = (SRC / "awe_meta_data" / "50_staff_change_request.sql").read_text()
-        rules = policy[policy.index('INSERT INTO "public"."approver_rule"'):]
+        rules, admin = policy[policy.index('INSERT INTO "public"."approver_rule"'):].split("-- admin, on both stages")
         self.assertIn('AND NOT EXISTS (SELECT 1 FROM "public"."approver_rule" r WHERE r."stage_id" = v."stage_id")', rules)
         self.assertTrue(rules.rstrip().endswith('ON CONFLICT ("id") DO NOTHING;'))
+        self.assertTrue(admin.rstrip().endswith('ON CONFLICT ("id") DO NOTHING;'))
+        self.assertNotIn("DO UPDATE", admin)
         self.assertNotIn("DO UPDATE", rules)
-        self.assertNotIn('"admin"', rules)
 
-    def test_a_change_to_a_staff_member_needs_two_people(self):
-        # The two safeguards of the policy are set as well; the separate approvers are what holds today (see the file).
+    def test_a_change_to_a_staff_member_has_the_same_approvers_as_a_registration(self):
+        # OpenG2P's reference policies forbid neither self nor repeat approval.
         policy = (SRC / "awe_meta_data" / "50_staff_change_request.sql").read_text()
         row = re.search(r"\('7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a40', 'registry\.change_request\.staff'.*?\)", policy).group(0)
-        self.assertTrue(row.endswith("'seed', TRUE, TRUE)"), row)
+        self.assertTrue(row.endswith("'seed', FALSE, FALSE)"), row)
         self.assertIn('"forbid_self_approval"    = v."forbid_self_approval"', policy)  # an older seed is corrected too
         self.assertIn('"forbid_repeat_approvers" = v."forbid_repeat_approvers"', policy)
 
@@ -268,9 +269,11 @@ class ApprovalTests(unittest.TestCase):
                                  ["6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fd1", "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fd3"])
         change = approvers(self.POLICY, ["7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a41", "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a42"])
         self.assertEqual(registration, [{"alex.carter", "admin"}, {"nina.patel", "admin"}])
-        # A change needs two different people: admin, who is on both stages of a registration, is on neither here.
         self.assertEqual(change, [{"alex.carter"}, {"nina.patel"}])
-        self.assertEqual(change[0] & change[1], set())
+        admin = self.POLICY[self.POLICY.index("-- admin, on both stages"):]
+        self.assertIn("'{\"user_id\": \"admin\"}'", admin)
+        for stage in ("7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a41", "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a42"):
+            self.assertIn(stage, admin)
 
     def test_a_change_to_a_development_agent_is_still_applied_without_an_approval(self):
         da = re.findall(r"\('[^']+', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fc0', \d, '[^']+', 'any-n', 1, NULL, NULL, '([^']+)'",
