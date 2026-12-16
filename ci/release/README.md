@@ -17,16 +17,16 @@ commit does not trigger push workflows, so the bot explicitly dispatches
 `contracts` and `chart` jobs to succeed on its exact source commit. No repository secret is
 required.
 
-Before it commits, the bot checks that each dispatched workflow declares
-`workflow_dispatch` on `develop` and on the default branch, because GitHub
-refuses the dispatch otherwise. It also stops if `staging` has no `init.yaml`.
+Before it commits, the bot checks that `checks.yml` declares `workflow_dispatch`
+on `develop`, because GitHub refuses the dispatch otherwise. It also stops if
+`staging` has no `init.yaml`.
 
-The bot starts on `pull_request`, so GitHub reads the workflow from the
-promotion itself. A manual run (`workflow_dispatch`) needs the workflow on the
-**default branch**, and the bot dispatches `checks.yml` only when it is there
-too. This repository's default branch is `main`, while promotions go from
-`develop` to `staging`, so both files must reach `main` (or the default branch
-must change to `develop`).
+Nothing here lives on, or needs, the default branch. The default branch (`main`)
+holds only `README.md`: a dispatch runs the workflow file of the ref it targets
+(`develop`), and GitHub only needs the workflow to be known to the repository,
+which it is once the file has been pushed. The bot starts on `pull_request`, so
+GitHub reads its workflow from the promotion itself. A manual run
+(`workflow_dispatch` of the bot) targets `develop` the same way.
 
 If a dispatch fails after the commit was created, do not bump again. With the
 bump still at the tip of `develop`, manually dispatch the missing workflow on
