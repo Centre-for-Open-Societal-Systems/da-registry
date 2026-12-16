@@ -19,6 +19,9 @@ Keys of OAN's own:
 - "oan-optional-on-import": true on a required widget: the field is required
   of someone filling in the form, and may be left out of a file import or a
   DA Services push (see came_from_another_system).
+- "oan-optional-on-push": true on a required widget: the field is required of
+  someone filling in the form and of an import file, and may be left out of a
+  DA Services push (Grandfather Name; see pushed).
 - A list section's table may carry "require" actions that name a field of the
   parent record, for example "a development agent needs an education record,
   an administrator does not" (see list_requires_row).
@@ -279,6 +282,11 @@ def came_from_another_system(record: dict) -> bool:
     return not is_interactive(record) or not is_blank(record.get("upstream_reference"))
 
 
+def pushed(record: dict) -> bool:
+    """A DA Services push: it carries the record's reference in DA Services."""
+    return not is_blank(record.get("upstream_reference"))
+
+
 def hidden_fields(schema: Any, record: dict) -> list[str]:
     """Fields of a section that none of its visible widgets writes for this
     record: a widget hidden by its condition does not collect a value, so the
@@ -286,7 +294,7 @@ def hidden_fields(schema: Any, record: dict) -> list[str]:
     longer a development agent's)."""
     shown: set[str] = set()
     hidden: list[str] = []
-    for fields, _required, _label, _static, options, columns, _import_optional in _widgets(schema):
+    for fields, _required, _label, _static, options, columns, _optional_on in _widgets(schema):
         if columns:
             continue
         # A record that does not carry the field a condition reads (a change of
@@ -305,7 +313,8 @@ def _title(key: str) -> str:
 
 def _widgets(schema: Any):
     """(fields, fields it must fill when required, label, static_required,
-    options, columns, optional on import) per input widget."""
+    options, columns, where it is optional: "import", "push" or "") per input
+    widget."""
     for widget in _walk(schema):
         if widget.get("widget-readonly"):
             continue
@@ -317,13 +326,13 @@ def _widgets(schema: Any):
             widget.get("widget-required"),
             widget_options(widget),
             columns,
-            bool(widget.get("oan-optional-on-import")),
+            "import" if widget.get("oan-optional-on-import") else "push" if widget.get("oan-optional-on-push") else "",
         )
 
 
 def has_requirements(schema: Any) -> bool:
     """Whether any widget of the schema is, or can become, required."""
-    for _fields, _required, _label, static, options, columns, _import_optional in _widgets(schema):
+    for _fields, _required, _label, static, options, columns, _optional_on in _widgets(schema):
         if static or _actions(options, "require"):
             return True
         if any(c.get("widget-required") or _actions(c.get("widget-data-options"), "require") for c in columns):
@@ -338,11 +347,11 @@ def problems(schema: Any, record: dict, *, absent_is_missing: bool) -> list[str]
     absent_is_missing as in missing_labels."""
     fill: list[str] = []
     extra: list[str] = []
-    imported = came_from_another_system(record)
-    for fields, must_fill, label, static, options, columns, import_optional in _widgets(schema):
+    left_out = {"import": came_from_another_system(record), "push": pushed(record)}
+    for fields, must_fill, label, static, options, columns, optional_on in _widgets(schema):
         if not fields or not is_visible(options, record):
             continue
-        required = is_required(static, options, record) and not (import_optional and imported)
+        required = is_required(static, options, record) and not left_out.get(optional_on, False)
         name = label or _title(fields[0])
         if columns:
             field = fields[0]
