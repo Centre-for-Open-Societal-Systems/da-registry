@@ -7,6 +7,7 @@ service and the enrichers need the platform, so they run in the container.
 """
 
 import importlib
+import re
 import sys
 import unittest
 from types import SimpleNamespace
@@ -249,6 +250,82 @@ class TestIntakeService(unittest.IsolatedAsyncioTestCase):
             free.await_args_list,
             [mock.call(contact_uniqueness.EMAIL, "a@b.org", "", None), mock.call(contact_uniqueness.PHONE, "0911223344", "", None)],
         )
+
+
+class TestOptionalOnAPush(unittest.TestCase):
+    """"oan-optional-on-push" on a required widget: required of the form and of
+    a file import, not of a DA Services push (Grandfather Name, 16 Dec 2026).
+    "oan-optional-on-import" leaves both the file and the push out."""
+
+    NAMES = schema(
+        widget("prefix", "Salutation", False),
+        widget("first_name", "Name"),
+        {**widget("last_name", "Grandfather Name"), "oan-optional-on-push": True},
+        {**widget("nickname", "Nickname"), "oan-optional-on-import": True},
+    )
+
+    def missing(self, record):
+        return rf.problems(self.NAMES, {"first_name": "Abebe", **record}, absent_is_missing=True)
+
+    def test_required_on_the_form(self):
+        self.assertEqual(self.missing({}), ["fill in Grandfather Name, Nickname"])
+        self.assertEqual(self.missing({"source": "WEB_INTAKE", "nickname": "Abe"}), ["fill in Grandfather Name"])
+        self.assertEqual(self.missing({"source": "WEB_INTAKE", "nickname": "Abe", "last_name": "Alemu"}), [])
+
+    def test_required_in_a_file(self):
+        self.assertEqual(self.missing({"source": "CSV_IMPORT"}), ["fill in Grandfather Name"])
+        self.assertEqual(self.missing({"source": "CSV_IMPORT", "prefix": "MR", "last_name": " "}),
+                         ["fill in Grandfather Name"])
+        # The salutation stays optional.
+        self.assertEqual(self.missing({"source": "CSV_IMPORT", "last_name": "Alemu"}), [])
+
+    def test_not_required_of_a_push(self):
+        self.assertEqual(self.missing({"upstream_reference": "FR-DA-0001"}), [])
+        self.assertEqual(self.missing({"source": "CSV_IMPORT", "upstream_reference": "FR-DA-0001"}), [])
+
+    def test_the_whole_record_of_a_file_row_names_them(self):
+        sections = [("Personal details", self.NAMES, False)]
+        self.assertEqual(rf.incomplete_reason({"first_name": "Abebe", "source": "CSV_IMPORT"}, sections),
+                         "Required: Personal details: fill in Grandfather Name")
+        self.assertIsNone(rf.incomplete_reason({"first_name": "Abebe", "upstream_reference": "FR-DA-0001"}, sections))
+
+
+class TestGrandfatherNameIsRequired(unittest.TestCase):
+    """97g_grandfather_name_required.sql marks the widget of the DA form's
+    Personal details. The salutation stays optional (decided 16 Dec 2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+
+        cls.folder = pathlib.Path(rf.__file__).resolve().parents[2] / "meta_data" / "zz-oan"
+        cls.path = cls.folder / "97g_grandfather_name_required.sql"
+        cls.sql = cls.path.read_text() if cls.path.is_file() else ""
+
+    def test_the_file_is_there_and_runs_after_the_status_and_before_the_dates(self):
+        self.assertTrue(self.path.is_file(), self.path.name)
+        names = sorted(p.name for p in self.folder.glob("*.sql"))
+        self.assertLess(names.index("97f_record_status.sql"), names.index(self.path.name))
+        self.assertLess(names.index(self.path.name), names.index("98_ethiopian_dates.sql"))
+
+    def test_it_marks_the_grandfather_name_of_the_da_personal_details(self):
+        self.assertIn("result ->> 'widget-id' = 'last_name'", self.sql)
+        self.assertIn("'{widget-required}', 'true'::jsonb", self.sql)
+        self.assertIn("'{oan-optional-on-push}', 'true'::jsonb", self.sql)
+        self.assertEqual(re.findall(r'WHERE "section_id" = \'(\w+)\'', self.sql), ["da_identity_section_01"])
+
+    def test_it_can_run_again_and_touches_nothing_else(self):
+        code = re.sub(r"--[^\n]*", "", self.sql)
+        self.assertEqual(code.count("UPDATE "), 1)
+        for word in ("INSERT", "DELETE", "DROP", "ALTER"):
+            self.assertNotIn(word, code)
+
+    def test_the_salutation_is_not_touched(self):
+        self.assertNotIn("'prefix'", self.sql)
+        self.assertEqual(len(list(self.folder.glob("97g_*.sql"))), 1)
+
+    def test_the_staff_form_is_as_it_was(self):
+        self.assertNotIn("staff_", self.sql.lower())
 
 
 class TestImportsAndPartnerPushes(unittest.TestCase):

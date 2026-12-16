@@ -3,4 +3,4 @@
 # Bump it when the Jenkins job is recreated: BUILD_NUMBER restarts at 1.
 # The OpenG2P platform version is not here: it is appVersion of helm/openg2p-da-registry/Chart.yaml, equal to
 # the ARG RP_VERSION default of every platform Dockerfile (test/test_image_names.py checks they agree).
-version: 1.0.1
+version: 1.0.2
