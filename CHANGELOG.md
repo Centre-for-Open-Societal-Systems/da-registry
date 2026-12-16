@@ -99,6 +99,20 @@ the git log and the pull requests.
 
 ### Changed
 
+- **Grandfather Name is required** on the DA form and in the DA import file
+  (`meta_data/zz-oan/97g_grandfather_name_required.sql`). The staff API refuses a new submission, and a change that
+  empties it, without it: a caller of the intake endpoints (DA Services included) must send `last_name`. A DA
+  Services push through the partner API may still leave it out (key `oan-optional-on-push`, `required_fields.py`);
+  its contract is unchanged. Records already in the register are not changed; one without a grandfather name is
+  asked for it the next time its Personal details are edited. Salutation stays optional. The Staff register is as
+  it was.
+- The DA import sheet (`import-templates/DA_Import_Template.xlsx` and `.csv`): the example row names a person
+  reported to; the notes say who a person may report to (a higher designation, in the same Woreda or Zone) and that
+  an executive officer's location is Region and Zone; the Salutation drop-down offers Miss and Ms and the Gender
+  drop-down Other, as the form does. The columns are the same 23.
+- A person who reports to someone of another Woreda or Zone is registered on the form, not from a file (decided
+  16 Dec 2026): the sheet has no column for the reason. A file row refused for the place now says so: "... register
+  them on the form, which asks for the reason." (`reporting_line.py`). A DA Services push is told what it was.
 - The Work location no longer shows a Country box (DA-607): Ethiopia, the one country, is chosen for the user and the
   boxes start at the Region. The stored location still begins with the country. DA and Staff forms.
 - The DA form has one section "Designation, location and reporting" (`da_service_section_02`, after the contact

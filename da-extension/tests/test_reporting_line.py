@@ -356,6 +356,10 @@ def reasoned(position, candidate, place=HERE, reason=REASON, **kwargs):
     return rl.problem(record, candidate, RANK, DEPTH, **kwargs)
 
 
+USE_THE_FORM = (" A person who reports to someone of another place is not imported from a file: register them on"
+                " the form, which asks for the reason.")
+
+
 class OtherPlaceTests(unittest.TestCase):
     """Someone in another place, with the reason (from the form only)."""
 
@@ -384,6 +388,25 @@ class OtherPlaceTests(unittest.TestCase):
         # Nor for a designation that is not above.
         self.assertNotIn("reason", reasoned("SUPERVISOR", person("SENIOR_DA", OTHER_ZONE), TO_WOREDA, reason="",
                                             may_give_reason=True))
+
+    def test_a_file_row_is_told_to_use_the_form(self):
+        # A file cannot give the reason (decided 16 Dec 2026: the form only), so its row says where it can be given.
+        record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE,
+                  "source": "CSV_IMPORT"}
+        found = rl.problem(record, person("SUPERVISOR", OTHER_WOREDA), RANK, DEPTH)
+        self.assertEqual(found, "Reports to: DA-2000000001 works in another Woreda. Choose a person of this Woreda."
+                         + USE_THE_FORM)
+        # Not for a designation that is not above: the form would refuse that too.
+        low = rl.problem({**record, "position": "SUPERVISOR", "geo_code_hierarchy_json": TO_WOREDA},
+                         person("SENIOR_DA", OTHER_ZONE), RANK, DEPTH)
+        self.assertNotIn("form", low)
+
+    def test_a_push_is_told_nothing_more(self):
+        for origin in ({"upstream_reference": "FR-DA-0001"}, {"source": "CSV_IMPORT", "upstream_reference": "FR-DA-0001"}):
+            record = {"position": "DEVELOPMENT_AGENT", "reports_to": "DA-2000000001", "geo_code_hierarchy_json": HERE,
+                      **origin}
+            self.assertEqual(rl.problem(record, person("SUPERVISOR", OTHER_WOREDA), RANK, DEPTH),
+                             "Reports to: DA-2000000001 works in another Woreda. Choose a person of this Woreda.")
 
 
 def check_reason(record):
@@ -462,7 +485,9 @@ class OtherPlaceSaveTests(unittest.TestCase):
             with self.assertRaises(Exception) as raised:
                 validate(record, {}, person("SUPERVISOR", OTHER_WOREDA))
             self.assertIn("works in another Woreda", message(raised))
-            self.assertNotIn("reason", message(raised))
+            self.assertNotIn("give the reason", message(raised))
+            # A file row is sent to the form; a push is told nothing more.
+            self.assertEqual(message(raised).endswith(USE_THE_FORM), "upstream_reference" not in origin)
 
     def test_the_stored_reason_keeps_the_person_through_a_move(self):
         record = {"geo_lowest_level_value_id": "kebele-ET01020101", "geo_code_hierarchy_json": OTHER_ZONE}
@@ -689,7 +714,8 @@ class OtherPlaceSubmitTests(unittest.TestCase):
         self.assertIn("give the reason", message(raised))
         with self.assertRaises(Exception) as raised:
             self.submit({**parent, "source": "CSV_IMPORT"}, person("SUPERVISOR", OTHER_WOREDA))
-        self.assertNotIn("reason", message(raised))
+        self.assertNotIn("give the reason", message(raised))
+        self.assertTrue(message(raised).endswith(USE_THE_FORM), message(raised))
 
 
 class OtherPlaceStorageTests(unittest.TestCase):
