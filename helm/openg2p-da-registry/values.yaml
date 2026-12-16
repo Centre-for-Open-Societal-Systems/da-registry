@@ -46,6 +46,25 @@ global:
   staffPortalBaseUrl: ''
 registry:
   staffApi:
+    # Startup mirrors the base image CMD of openg2p/openg2p-registry-staff-api 1.2.2-rc.614 (docker/staff-api/Dockerfile in
+    # registry-platform, the platform line this chart pins), except that ";" after migrate is "&&" and the server start
+    # is prefixed with "exec". With ";" a failed migrate was swallowed: gunicorn started and the pod went Ready on an
+    # empty schema. Now a failed migrate exits non-zero and the pod crash-loops until it works. Revisit when the platform
+    # pin (appVersion) changes.
+    command: ["sh", "-c"]
+    args:
+      - >-
+        python3 -m openg2p_registry_staff_api.main migrate &&
+        exec ${STAFF_PORTAL_WORKER_TYPE} "openg2p_registry_staff_api.main:app" --workers ${STAFF_PORTAL_NO_OF_WORKERS}
+        --worker-class uvicorn.workers.UvicornWorker --bind ${STAFF_PORTAL_HOST}:${STAFF_PORTAL_PORT}
+    # Wait until the app user can create tables in the app database, not only until the server answers. The grants come
+    # from the postgres-init Job, which runs alongside this pod. PGPASSWORD is mapped from the pod's own secret env.
+    postgresCheckerInit:
+      args:
+        - -c
+        - |-
+          export PGPASSWORD="${REGISTRY_STAFF_PORTAL_API_DB_PASSWORD}"
+          until [ "$(psql -h "${REGISTRY_STAFF_PORTAL_API_DB_HOSTNAME}" -p "${REGISTRY_STAFF_PORTAL_API_DB_PORT:-5432}" -U "${REGISTRY_STAFF_PORTAL_API_DB_USERNAME}" -d "${REGISTRY_STAFF_PORTAL_API_DB_DBNAME:-registrydb}" -tAc "select has_schema_privilege(current_user,'public','CREATE')")" = t ]; do sleep 3; done
     envVars:
       REGISTRY_STAFF_PORTAL_API_APPLICATION_REFERENCE_FORMAT: '{DATE:%Y%b%d|upper}-{SECONDS:5}-{RAND:4}'
       REGISTRY_STAFF_PORTAL_API_AUTH_REDIS_URL: redis://commons-redis-master.commons.svc.cluster.local:6379/0
@@ -74,6 +93,25 @@ registry:
       virtualservice:
         gateway: istio-system/development
   partnerApi:
+    # Startup mirrors the base image CMD of openg2p/openg2p-registry-partner-api 1.2.2-rc.614 (docker/partner-api/Dockerfile in
+    # registry-platform, the platform line this chart pins), except that ";" after migrate is "&&" and the server start
+    # is prefixed with "exec". With ";" a failed migrate was swallowed: gunicorn started and the pod went Ready on an
+    # empty schema. Now a failed migrate exits non-zero and the pod crash-loops until it works. Revisit when the platform
+    # pin (appVersion) changes.
+    command: ["sh", "-c"]
+    args:
+      - >-
+        python3 -m openg2p_registry_partner_api.main migrate &&
+        exec ${PARTNER_WORKER_TYPE} "openg2p_registry_partner_api.main:app" --workers ${PARTNER_NO_OF_WORKERS}
+        --worker-class uvicorn.workers.UvicornWorker --bind ${PARTNER_HOST}:${PARTNER_PORT}
+    # Wait until the app user can create tables in the app database, not only until the server answers. The grants come
+    # from the postgres-init Job, which runs alongside this pod. PGPASSWORD is mapped from the pod's own secret env.
+    postgresCheckerInit:
+      args:
+        - -c
+        - |-
+          export PGPASSWORD="${REGISTRY_PARTNER_API_DB_PASSWORD}"
+          until [ "$(psql -h "${REGISTRY_PARTNER_API_DB_HOSTNAME}" -p "${REGISTRY_PARTNER_API_DB_PORT:-5432}" -U "${REGISTRY_PARTNER_API_DB_USERNAME}" -d "${REGISTRY_PARTNER_API_DB_DBNAME:-registrydb}" -tAc "select has_schema_privilege(current_user,'public','CREATE')")" = t ]; do sleep 3; done
     envVars:
       REGISTRY_PARTNER_API_APPLICATION_REFERENCE_FORMAT: '{DATE:%Y%b%d|upper}-{SECONDS:5}-{RAND:4}'
       REGISTRY_PARTNER_API_DCI_EXPRESSION_ALLOWED_FIELDS: '["functional_record_id","first_name","middle_name","last_name","given_name","gender","birth_date","foundational_id","record_name","record_status","search_text","marital_status","income_level","education_level","residency_status","disability_status","displacement_status","region_name","zone_name","woreda_name","kebele_name","geo_lowest_level_value_id","position","specialisation","upstream_reference"]'
