@@ -43,13 +43,15 @@ def gh(*args, payload=None):
     return json.loads(output) if output.strip() else None
 
 
-def require_dispatchable(prefix, refs):
-    """GitHub refuses a dispatch unless the trigger is declared, so look before changing develop."""
+def require_dispatchable(prefix, ref):
+    """GitHub refuses a dispatch unless the trigger is declared on the ref, so look before changing develop.
+
+    Only the ref is read: a dispatch runs the workflow file of that ref, so the default branch need not hold it.
+    """
     for workflow in WORKFLOWS:
-        for ref in refs:
-            content = base64.b64decode(gh(f'{prefix}/contents/.github/workflows/{workflow}?ref={ref}')['content'])
-            if not DISPATCHABLE.search(content):
-                raise RuntimeError(f'{workflow} at {ref} has no workflow_dispatch trigger; develop was not changed')
+        content = base64.b64decode(gh(f'{prefix}/contents/.github/workflows/{workflow}?ref={ref}')['content'])
+        if not DISPATCHABLE.search(content):
+            raise RuntimeError(f'{workflow} at {ref} has no workflow_dispatch trigger; develop was not changed')
 
 
 def main():
@@ -92,7 +94,7 @@ def main():
     if updated is None:
         print('Develop has a different release version; no bump needed.')
         return
-    require_dispatchable(prefix, (head, gh(prefix)['default_branch']))
+    require_dispatchable(prefix, head)
     if ref('staging') != staging or not promotion(gh(f'{prefix}/pulls/{number}'), repo):
         raise RuntimeError('Promotion changed before the version bump')
     target = version_line(updated).group(1).decode()
