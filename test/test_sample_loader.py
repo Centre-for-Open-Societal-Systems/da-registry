@@ -88,7 +88,7 @@ def test_iam_and_master_data_are_the_hosts_beside_keycloak(loader, monkeypatch, 
 
 def test_image_pins_an_openg2p_data_with_the_sample_das():
     text = (SEED / "Dockerfile").read_text(encoding="utf-8")
-    assert "ARG OPENG2P_DATA_REF=6fd66b59b792980e32121587c33252b9d43275d0" in text
+    assert "ARG OPENG2P_DATA_REF=b0ab8efe91384688b037bfd3f411fd420d3da461" in text
 
 
 class FlakyOpener:

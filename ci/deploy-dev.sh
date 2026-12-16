@@ -116,7 +116,7 @@ registry:
       DA_KEYCLOAK_USERS_ENABLED: 'true'
       DA_KEYCLOAK_RECORD_ATTRIBUTE: 'da_id'
       DA_KEYCLOAK_RETRY_SECONDS: '120'
-      DA_KEYCLOAK_ROLES: '{"DEVELOPMENT_AGENT": ["oan-client:Development Agent"], "SENIOR_DA": ["oan-client:Development Agent"], "SUPERVISOR": ["da-registry-staff-portal:Data Editor", "oan-client:Supervisor"], "EXECUTIVE_OFFICER": ["da-registry-staff-portal:Data Editor", "oan-client:executive"], "COMMUNICATION_OFFICER": ["oan-client:Communications Officer"], "ADMIN": ["da-registry-staff-portal:Data Editor", "da-registry-staff-portal:Integration Manager", "da-registry-staff-portal:Intake Officer", "oan-client:Supervisor", "oan-client:OAN Administrator"]}'
+      DA_KEYCLOAK_ROLES: '{"DEVELOPMENT_AGENT": ["oan-client:Development Agent"], "SENIOR_DA": ["oan-client:Development Agent"], "SUPERVISOR": ["da-registry-staff-portal:Data Editor", "oan-client:Supervisor"], "EXECUTIVE_OFFICER": ["da-registry-staff-portal:Data Editor", "oan-client:Executive"], "COMMUNICATION_OFFICER": ["oan-client:Communications Officer"], "ADMIN": ["da-registry-staff-portal:Data Editor", "da-registry-staff-portal:Integration Manager", "da-registry-staff-portal:Intake Officer", "oan-client:Supervisor", "oan-client:OAN Administrator"]}'
   celeryBeat:
     enabled: true
     image: {repository: '${IMAGE[celery]}', tag: '${TAG}'}

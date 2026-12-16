@@ -8,6 +8,24 @@ the git log and the pull requests.
 
 ### Added
 
+- A development agent can be made **Inactive**, and Active again, without deleting the record. The record section
+  at the top of a DA's page is now the platform's record header (name, DA-ID, status and the reason for it; the same
+  header the Crop Sown register has). The header names no picture, so the staff UI hides its empty picture slot
+  (`ui/staff-ui/overrides/src/oan/widgets/register.ts`): the photo stays in Personal details. A change request on
+  the header carries `record_status` and
+  `record_status_reason` (`meta_data/zz-oan/97f_record_status.sql`). An inactive person keeps their DA-ID and history
+  and leaves the default list, search and export. Rules (`register_domain/services/record_status.py`): Inactive
+  needs a reason; a person whom active people still report to cannot be made inactive; Active again is refused while
+  someone else holds the person's Fayda ID, email or phone number; the request changes nothing else. Archived is not
+  offered. Like every other DA change it is applied without an approval in the registry: it is approved in DA
+  Services, which sends it (decision of 15 Dec 2026). Until people lose `changeRequest:create` in the registry, anyone
+  who holds it can make a DA inactive from the portal. API: `docs/da-services-staff-api.md` §5.2.
+- The Keycloak account follows the record's status: within `DA_KEYCLOAK_RETRY_SECONDS` the worker disables the account
+  of a person who is no longer active and ends its sessions, and enables it again when the person is active again
+  (`keycloak_users.py`). Only an account under the record's own DA-ID is touched, and only one this code disabled is
+  enabled again. New columns on `da_keycloak_users`, added by the worker itself: `account_closed`, `account_error`,
+  `account_at`. `DA_KEYCLOAK_FOLLOW_STATUS=false` switches it off. See "A person who is made inactive" in
+  `docs/keycloak-users.md`.
 - A production release from `main`: `ci/deploy/oan-chart-prod.json` pins the staging rc ATI runs (`1.0.1-staging.1`)
   with ATI's values from oan-helm `environments/ati`, and a new operator job (`Jenkinsfile.operator`, on `main` only)
   with the actions `prod-dry-run` and `prod-deploy` deploys it to ATI (`ci/pipelines/prod.groovy`,
@@ -133,6 +151,28 @@ the git log and the pull requests.
   accounts made earlier keep the password they have. A realm needs its email settings before this is deployed to it.
 
 ### Fixed
+
+- New Executive Officers got a Keycloak account without the `oan-client` role and without the set-password mail. The
+  role `executive` was renamed `Executive` in Keycloak on 8 Dec 2026, and the dev setting (`DA_KEYCLOAK_ROLES` in
+  `ci/deploy-dev.sh`) still had the old name; it now says `oan-client:Executive`. Staging and ATI take the setting
+  from oan-helm, where it needs the same correction. Two changes keep a renamed role from doing this again
+  (`keycloak_users.py`): a role name that differs from Keycloak's only in upper and lower case is found and given,
+  with a warning in the worker's log (two roles that differ only in case are not guessed between); and an account
+  that an earlier run made and could not finish is invited once its record succeeds. Before, the retry found the
+  account under its DA-ID, took it for one Keycloak already had (`LINKED`) and never sent the mail. It is now
+  recognised by having nothing to sign in with, and its row says `CREATED`. An account found by its email under
+  another username is still never mailed. See `docs/keycloak-users.md`.
+- One record could keep every later record from its Keycloak account and its set-password mail. When Keycloak
+  refused a record's request (403, or a 5xx) the worker took Keycloak to be down, stopped the run without recording
+  anything and started the next run at the same record, so nobody after it got an account, and nothing in the
+  database said why. Such a record now fails with the reason and the run goes on; three refusals in a row stop the
+  run, and the next run takes the records never tried first. Keycloak out of reach (no connection, no token) still
+  touches no record, and the reason is now kept in the new one-row table `da_keycloak_runs` (`stopped_reason`,
+  `stopped_since`). A failed account or mail is tried again with growing waits (2 minutes to 6 hours) for
+  `DA_KEYCLOAK_RETRY_DAYS` (default 7) instead of ten times in twenty minutes, and a mail step that cannot reach
+  Keycloak no longer uses up the tries. A failure given up under the old limit of ten tries is tried again after this
+  change, every 6 hours until it has had the new number of tries. `docs/keycloak-users.md` has the three queries
+  that answer "why did this person get no account or no mail".
 
 - A DA or Staff record whose stored joining date is before its date of birth could not be opened ("Something went
   wrong", React error #185): the two date pickers bound each other, and the platform's date widget set each other's
