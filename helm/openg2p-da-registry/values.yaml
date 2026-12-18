@@ -158,8 +158,12 @@ registry:
   idgenerator:
     idGenerator:
       appConfig:
+        # One type per register that gets an ID, named after its mnemonic in lower case. Without its type the ID
+        # generator refuses the request and the record keeps its TEMP id (test/test_id_generator_types.py).
         idTypes:
           da:
+            idLength: 10
+          staff:
             idLength: 10
       hostname: '{{ tpl .Values.global.idGeneratorHostname $ }}'
       istio:
