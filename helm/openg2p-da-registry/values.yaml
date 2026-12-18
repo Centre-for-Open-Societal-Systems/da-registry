@@ -165,6 +165,10 @@ registry:
             idLength: 10
           staff:
             idLength: 10
+      # The ID generator reads its config only at startup, and its chart does not restart it when the config
+      # changes. This checksum of the ID types makes a deploy that changes them restart it.
+      podAnnotations:
+        checksum/id-types: '{{ toJson .Values.idGenerator.appConfig.idTypes | sha256sum }}'
       hostname: '{{ tpl .Values.global.idGeneratorHostname $ }}'
       istio:
         virtualservice:
