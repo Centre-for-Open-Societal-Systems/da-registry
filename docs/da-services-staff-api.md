@@ -134,7 +134,7 @@ Today the DA form has five sections, in this order:
 
 | `section_id` | Fields (required in **bold**) |
 |---|---|
-| `da_identity_section_01` | `prefix` (goes with `gender`: `MR` with `Male`; `MRS`, `MS`, `MISS` with `Female`; `DR` or none with any), **`first_name`** (Name), **`middle_name`** (Father's name), `last_name` (Grandfather's name), each up to 100 characters, **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status` (`MARRIED` while the DA has a `REL_SPOUSE` dependent), **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
+| `da_identity_section_01` | `prefix` (goes with `gender`: `MR` with `Male`; `MRS`, `MS`, `MISS` with `Female`; `DR` or none with any), **`first_name`** (Name), **`middle_name`** (Father's name), **`last_name`** (Grandfather's name, required from 16 Dec 2026), each up to 100 characters, **`foundational_id`** (Fayda FAN, 16 digits; spaces and dashes are removed), **`gender`**, `marital_status` (`MARRIED` while the DA has a `REL_SPOUSE` dependent), **`birth_date`** (`YYYY-MM-DD`, before `joined_date`; the registry fills `birth_month_ec` and `birth_year_ec` from it), or `birth_month_ec` (1–13) and **`birth_year_ec`** (EC, not in the future) when only those are known |
 | `da_contact_section_04` | **`mobile_number`**, `telegram_number`, `alternate_number`, **`email`**, `address_line_1` (home address, one line, up to 200 characters) |
 | `da_service_section_02` | Designation, location and reporting, one under the other: **`position`**, `specialisation`, `joined_date`; then the Work location, **`da_geo_hierarchy`**: Region / Zone / Woreda / Kebele, saved as `geo_lowest_level_value_id` + `geo_code_hierarchy_json`; then `reports_to` and `reports_to_reason` (§2.3c). How far down depends on the position: to the Kebele for `DEVELOPMENT_AGENT` and `SENIOR_DA`, to the Woreda for `SUPERVISOR` (`geo_lowest_level_value_id` is then the Woreda's id), to the Zone for `EXECUTIVE_OFFICER` (then the Zone's id), none for `ADMIN` and `COMMUNICATION_OFFICER`. The rule is the widget's `oan-location-depth`. A deeper value is cut back to the position's level and a location for a position that has none is emptied; a location that stops above the level is refused ("Work location: choose the Kebele"). Until 10 Dec 2026 the Work location was a section of its own, `da_location_section_03`; the upgrade moves its change requests (pending ones too) and history to this section |
 | `da_qualification_section_05` | Education: a **list**; at least one record for a development agent and a senior DA (§2.3b) |
@@ -798,6 +798,47 @@ Data Editor), finds the DA by their DA-ID, and lets them change only their own
 record and only the contact and designation sections. The steps, the
 Keycloak client and what DA Services must enforce are in
 `docs/rbac-registry-roles.md` section 5.
+
+### 5.2 Making a DA inactive, and active again
+
+A person who left, or a record made by mistake, is not deleted: the record is
+made **Inactive**. It keeps its DA-ID and its history, leaves the default list,
+search and export (§4.1, `record_status`), and its Keycloak account is disabled
+within a few minutes, so the person can no longer sign in
+(`docs/keycloak-users.md`). Made **Active** again, all of that is undone.
+
+It is a change request on the record section, with the status and its reason
+and nothing else:
+
+```
+POST /change-requests/create_change_request
+request_payload: {
+  "register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90",
+  "tab_id": "da_details_tab",
+  "section_id": "da_record_section_00",
+  "section_register_id": "6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90",
+  "internal_record_id": "ca58485f-5496-487e-8bea-0daf7887fd73",
+  "change_payload": [{"internal_record_id": "ca58485f-5496-487e-8bea-0daf7887fd73", "edit_action": "UPDATE",
+                      "record_status": "INACTIVE", "record_status_reason": "Left the service"}]
+}
+```
+
+Like every other DA change it is applied without an approval in the registry:
+approve it in DA Services first, then send it. The register changes within a
+few seconds (`get_change_request` → `APPROVED`).
+
+| Rule | Refusal (`REQ-VAL-001`) |
+|---|---|
+| `record_status` is `ACTIVE` or `INACTIVE`, written so | `Status: choose Active or Inactive.` |
+| `INACTIVE` needs `record_status_reason`, up to 200 characters | `Status: write why this person is made inactive.` |
+| No active person may still report to someone who is made inactive: give them another `reports_to` first (§2.3c) | `Status: 2 active people report to this person (DA-…, DA-…). Give them another person to report to first, then make this person inactive.` |
+| `ACTIVE` again only while no one else holds the person's Fayda ID, email or phone number (they are free for a new person while the record is inactive) | `Cannot make this person active again. This email is already registered as DA-….` |
+| The request carries the status and its reason only | `The record status section changes only the status and its reason; 'email' cannot be changed here.` |
+
+An inactive person is not in the default list: find them with
+`"filter_by": "{\"record_status\": {\"eq\": \"INACTIVE\"}}"` (§4.1), or keep their
+`internal_record_id`; `get_subject_record` answers for either status. The same
+checks run again when the change is applied.
 
 ---
 

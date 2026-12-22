@@ -43,7 +43,7 @@ class PromotionTests(unittest.TestCase):
         self.assertFalse(promotion(dict(self.pr, head={'ref': 'develop', 'repo': None}), self.repo))
 
     def run_bot(self, develop, staging, expected='', live_pr=None, dispatches=None, checks=CHECKS,
-                default_checks=CHECKS, dispatch_error=False, moved_after_bump=False, calls=None):
+                dispatch_error=False, moved_after_bump=False, calls=None):
         calls = [] if calls is None else calls
         new_sha = 'c' * 40
         pr = self.pr if live_pr is None else live_pr
@@ -53,11 +53,11 @@ class PromotionTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, ['gh', 'api'], 'HTTP 404')
 
         def api(endpoint, *args, payload=None):
-            if endpoint == f'repos/{self.repo}':
-                return {'default_branch': 'main'}
             if '/contents/.github/workflows/' in endpoint:
-                text = default_checks if endpoint.endswith('ref=main') else checks
-                return not_found() if text is None else {'content': base64.b64encode(text.encode()).decode()}
+                # The default branch (main) holds only README.md: any read of it is a 404, as on GitHub.
+                if endpoint.endswith('ref=main') or checks is None:
+                    return not_found()
+                return {'content': base64.b64encode(checks.encode()).decode()}
             if endpoint.endswith('/pulls/42'):
                 return pr
             if endpoint.endswith('/git/ref/heads/develop'):
@@ -131,11 +131,16 @@ class PromotionTests(unittest.TestCase):
     def test_no_commit_when_develop_checks_cannot_be_dispatched(self):
         self.assert_refused_before_commit(RuntimeError, checks=NO_DISPATCH)
 
-    def test_no_commit_when_default_branch_checks_cannot_be_dispatched(self):
-        self.assert_refused_before_commit(RuntimeError, default_checks=NO_DISPATCH)
+    def test_no_commit_when_develop_has_no_checks_workflow(self):
+        self.assert_refused_before_commit(subprocess.CalledProcessError, checks=None)
 
-    def test_no_commit_when_default_branch_has_no_checks_workflow(self):
-        self.assert_refused_before_commit(subprocess.CalledProcessError, default_checks=None)
+    def test_default_branch_is_never_read(self):
+        # main holds only README.md; the bot must not depend on a workflow file there.
+        v = b'version: 1.0.1\n'
+        reads = []
+        with patch('release_bump.require_dispatchable', side_effect=lambda prefix, ref: reads.append(ref)):
+            self.run_bot(v, v)
+        self.assertEqual(reads, [self.head])
 
     def test_no_commit_when_staging_has_no_version_file(self):
         self.assert_refused_before_commit(subprocess.CalledProcessError, staging=None)

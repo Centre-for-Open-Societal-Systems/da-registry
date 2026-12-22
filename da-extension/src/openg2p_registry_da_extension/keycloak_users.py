@@ -125,7 +125,10 @@ CREATE_TABLE = f"""
         invite_status VARCHAR,
         invite_attempts INTEGER NOT NULL DEFAULT 0,
         invite_error TEXT,
-        invite_at TIMESTAMP
+        invite_at TIMESTAMP,
+        account_closed BOOLEAN NOT NULL DEFAULT false,
+        account_error TEXT,
+        account_at TIMESTAMP
     )
 """
 
@@ -137,6 +140,15 @@ INVITE_COLUMNS = {
     "invite_error": "TEXT",
     "invite_at": "TIMESTAMP",
 }
+# Whether this code disabled the account because its record is not active
+# (follow_status), what Keycloak said when that last failed, and when.
+ACCOUNT_COLUMNS = {
+    "account_closed": "BOOLEAN NOT NULL DEFAULT false",
+    "account_error": "TEXT",
+    "account_at": "TIMESTAMP",
+}
+# A closing or opening that failed is tried again after this many seconds.
+ACCOUNT_WAIT = 900
 EXISTING_COLUMNS = f"""
     SELECT column_name FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = '{TABLE}'
@@ -192,6 +204,25 @@ INVITE_OUTCOME = f"""
 """
 
 
+_ACCOUNTS = f"""
+    SELECT k.internal_record_id, k.functional_record_id, k.keycloak_user_id
+    FROM "public"."{TABLE}" k
+    JOIN "public"."g2p_register_das" d ON d.internal_record_id = k.internal_record_id
+    WHERE k.keycloak_user_id IS NOT NULL AND k.status IN ('CREATED', 'LINKED')
+      AND {{which}}
+      AND (k.account_error IS NULL OR k.account_at IS NULL OR k.account_at < now() - make_interval(secs => :wait))
+    ORDER BY k.account_at NULLS FIRST, k.updated_at
+    LIMIT :batch
+"""
+# The accounts of people who are no longer active and can still sign in, and
+# the accounts this code closed of people who are active again.
+ACCOUNTS_TO_CLOSE = _ACCOUNTS.format(which="d.record_status <> 'ACTIVE' AND NOT k.account_closed")
+ACCOUNTS_TO_OPEN = _ACCOUNTS.format(which="d.record_status = 'ACTIVE' AND k.account_closed")
+ACCOUNT_OUTCOME = f"""
+    UPDATE "public"."{TABLE}"
+    SET account_closed = :closed, account_error = :error, account_at = now()
+    WHERE internal_record_id = :id
+"""
 CREATE_RUNS_TABLE = f"""
     CREATE TABLE IF NOT EXISTS "public"."{RUNS_TABLE}" (
         id INTEGER PRIMARY KEY,
@@ -282,6 +313,7 @@ def settings() -> dict:
         "roles": role_mapping(_text("DA_KEYCLOAK_ROLES")),
         # On unless it says "false": the mail is the only way an account gets its secret.
         "invite_email": _text("DA_KEYCLOAK_INVITE_EMAIL").lower() != "false",
+        "follow_status": _text("DA_KEYCLOAK_FOLLOW_STATUS").lower() != "false",
         "invite_actions": [a.strip() for a in _text("DA_KEYCLOAK_INVITE_ACTIONS", "UPDATE_PASSWORD").split(",")
                            if a.strip()],
         "invite_link_seconds": _number("DA_KEYCLOAK_INVITE_LINK_SECONDS", 259200),
@@ -362,6 +394,7 @@ class KeycloakAdmin:
         self._token: str | None = None
         self._expires = 0.0
         self._clients: dict[str, str] = {}
+        self._roles: dict[tuple[str | None, str], dict] = {}
 
     def _bearer(self) -> str:
         if self._token and time.time() < self._expires - 30:
@@ -429,20 +462,74 @@ class KeycloakAdmin:
         if response.status_code >= 400:
             raise ValueError(f"Keycloak refused the attribute {name} ({response.status_code}): {_reason(response)}")
 
+    def has_credentials(self, user_id: str) -> bool:
+        """Whether the account has anything to sign in with (a password, a
+        one-time code device, ...). When Keycloak does not say, the answer is
+        yes: nobody is sent a set-password mail on a guess."""
+        response = self._call("GET", f"/users/{user_id}/credentials")
+        return response.status_code != 200 or bool(response.json())
+
+    def _role(self, client: str | None, role: str) -> dict:
+        """Keycloak's own record of a role. The name is taken as written when
+        Keycloak has it; otherwise the one role whose name differs only in
+        upper and lower case is used, and the difference is logged."""
+        key = (client, role)
+        if key in self._roles:
+            return self._roles[key]
+        roles_path = f"/clients/{self._client_uuid(client)}/roles" if client else "/roles"
+        where = f" on client {client!r}" if client else ""
+        found = self._call("GET", f"{roles_path}/{role}")
+        if found.status_code < 400:
+            self._roles[key] = found.json()
+            return self._roles[key]
+        listed = self._call("GET", roles_path, params={"search": role})
+        alike = [r for r in (listed.json() if listed.status_code == 200 else [])
+                 if str(r.get("name") or "").casefold() == role.casefold()]
+        if not alike:
+            raise ValueError(f"Keycloak has no role {role!r}{where}")
+        if len(alike) > 1:
+            names = ", ".join(repr(n) for n in sorted(r["name"] for r in alike))
+            raise ValueError(f"Keycloak has no role {role!r}{where}, and more than one that differs only "
+                             f"in upper and lower case ({names}): write the name exactly in DA_KEYCLOAK_ROLES")
+        _logger.warning("Keycloak has no role %r%s; giving %r, which differs only in upper and lower case. "
+                        "Correct the name in DA_KEYCLOAK_ROLES.", role, where, alike[0]["name"])
+        self._roles[key] = alike[0]
+        return alike[0]
+
     def give_roles(self, user_id: str, roles: list[tuple[str | None, str]]) -> None:
         for client, role in roles:
-            if client:
-                client_uuid = self._client_uuid(client)
-                found = self._call("GET", f"/clients/{client_uuid}/roles/{role}")
-                target = f"/users/{user_id}/role-mappings/clients/{client_uuid}"
-            else:
-                found = self._call("GET", f"/roles/{role}")
-                target = f"/users/{user_id}/role-mappings/realm"
-            if found.status_code >= 400:
-                raise ValueError(f"Keycloak has no role {role!r}" + (f" on client {client!r}" if client else ""))
-            response = self._call("POST", target, json=[found.json()])
+            found = self._role(client, role)
+            target = (f"/users/{user_id}/role-mappings/clients/{self._client_uuid(client)}" if client
+                      else f"/users/{user_id}/role-mappings/realm")
+            response = self._call("POST", target, json=[found])
             if response.status_code >= 400:
                 raise ValueError(f"Keycloak refused the role {role!r} ({response.status_code}): {_reason(response)}")
+
+    def set_enabled(self, user_id: str, enabled: bool, da_id: str) -> str:
+        """Enable or disable the account of the record with this DA-ID, and
+        end its sessions when it is disabled. "DONE", or why nothing was
+        written: "SAME" (already so), "GONE" (Keycloak no longer has it) or
+        "FOREIGN" (its username is not the DA-ID: an account that was there
+        before the record, found by its email, which may be someone's own
+        login for other work and is left as it is)."""
+        found = self._call("GET", f"/users/{user_id}")
+        if found.status_code == 404:
+            return "GONE"
+        if found.status_code >= 400:
+            raise ValueError(f"Keycloak did not show the account ({found.status_code}): {_reason(found)}")
+        user = found.json()
+        if str(user.get("username") or "").lower() != str(da_id or "").lower():
+            return "FOREIGN"
+        if bool(user.get("enabled")) == enabled:
+            return "SAME"
+        response = self._call("PUT", f"/users/{user_id}", json={**user, "enabled": enabled})
+        if response.status_code >= 400:
+            raise ValueError(f"Keycloak did not {'enable' if enabled else 'disable'} the account "
+                             f"({response.status_code}): {_reason(response)}")
+        if not enabled:
+            # A disabled account gets no new token; this ends the sessions it has.
+            self._call("POST", f"/users/{user_id}/logout")
+        return "DONE"
 
     def send_invite(self, user_id: str) -> None:
         """Have Keycloak mail the user a link to carry out the invite actions
@@ -490,6 +577,11 @@ def ensure_user(admin: KeycloakAdmin, record: dict, cfg: dict) -> tuple[str, str
             user = admin.find(email=wanted.get("email", "")) if wanted.get("email") else None
             if user is None:
                 raise ValueError("Keycloak says the user exists, and no user has this DA-ID or this email")
+    elif not admin.has_credentials(user["id"]):
+        # Nobody can sign in to this account yet: an earlier run made it under the
+        # DA-ID and failed before its invite mail (a role Keycloak did not have,
+        # say). It is still ours to finish, so it gets its mail.
+        status = "CREATED"
     value = wanted["attributes"][cfg["attribute"]][0]
     held = (user.get("attributes") or {}).get(cfg["attribute"]) or []
     if held and held != [value]:
@@ -519,8 +611,10 @@ def invite_status_for(record: dict, status: str, cfg: dict) -> str | None:
 
 
 def add_invite_columns(conn) -> None:
+    """Add the columns a table made by an earlier version lacks: the invite's and the account's."""
     present = {row[0] for row in conn.execute(text(EXISTING_COLUMNS))}
-    missing = [f'ADD COLUMN IF NOT EXISTS "{name}" {kind}' for name, kind in INVITE_COLUMNS.items() if name not in present]
+    wanted = {**INVITE_COLUMNS, **ACCOUNT_COLUMNS}
+    missing = [f'ADD COLUMN IF NOT EXISTS "{name}" {kind}' for name, kind in wanted.items() if name not in present]
     if missing:
         conn.execute(text(f'ALTER TABLE "public"."{TABLE}" ' + ", ".join(missing)))
         conn.commit()
@@ -554,6 +648,43 @@ def send_waiting_invites(conn, admin: KeycloakAdmin, cfg: dict) -> tuple[int, st
     return sent, None
 
 
+def follow_status(conn, admin: KeycloakAdmin, cfg: dict) -> tuple[int, int, str | None]:
+    """Keep the accounts in step with the record status: disable the account
+    of a person who is no longer active, enable again one this code disabled
+    when the person is active again. (closed, reopened, why the step stopped
+    or None). An account that is not the record's own (another username) or
+    that Keycloak no longer has is marked with the reason and left. One that
+    Keycloak refuses is recorded and tried again after ACCOUNT_WAIT; Keycloak
+    out of reach stops the step and marks nothing."""
+    params = {"batch": cfg["batch"], "wait": ACCOUNT_WAIT}
+    done, refused = {False: 0, True: 0}, 0
+    for query, enabled in ((ACCOUNTS_TO_CLOSE, False), (ACCOUNTS_TO_OPEN, True)):
+        for row in conn.execute(text(query), params).mappings().all():
+            outcome = {"id": row["internal_record_id"], "closed": not enabled, "error": None}
+            try:
+                answer = admin.set_enabled(row["keycloak_user_id"], enabled, row["functional_record_id"])
+                refused = 0
+                if answer == "FOREIGN":
+                    outcome["error"] = "the account is under another username, not the DA-ID: left as it is"
+                elif answer == "GONE":
+                    outcome["error"] = "Keycloak no longer has this account"
+                else:
+                    done[enabled] += 1
+            except KeycloakUnavailable as error:
+                return done[False], done[True], str(error)[:500]
+            except Exception as error:  # noqa: BLE001 - one account's failure must not stop the others
+                outcome["closed"], outcome["error"] = enabled, str(error)[:500]
+                refused = refused + 1 if isinstance(error, KeycloakRefused) else 0
+                _logger.error("Keycloak account of %s was not %s: %s", row["functional_record_id"],
+                              "enabled" if enabled else "disabled", outcome["error"])
+            conn.execute(text(ACCOUNT_OUTCOME), outcome)
+            conn.commit()
+            if refused >= STOP_AFTER:
+                stopped = f"Keycloak refused {STOP_AFTER} accounts in a row, the last: {outcome['error']}"[:500]
+                return done[False], done[True], stopped
+    return done[False], done[True], None
+
+
 def send_invites(conn, admin: KeycloakAdmin, cfg: dict) -> int:
     """send_waiting_invites, for a caller that wants only how many were sent."""
     return send_waiting_invites(conn, admin, cfg)[0]
@@ -563,7 +694,7 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
     """Create or link the Keycloak user of every record that still needs one,
     up to a batch. Returns counts by outcome."""
     cfg = cfg or settings()
-    counts = {"CREATED": 0, "LINKED": 0, "FAILED": 0, "INVITED": 0}
+    counts = {"CREATED": 0, "LINKED": 0, "FAILED": 0, "INVITED": 0, "CLOSED": 0, "REOPENED": 0}
     with engine.connect() as conn:
         if not conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": _ADVISORY_LOCK}).scalar():
             return counts  # another worker is at it
@@ -573,7 +704,7 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
             conn.commit()
             add_invite_columns(conn)
             rows = conn.execute(text(PENDING), _due(cfg)).mappings().all()
-            if not rows and not cfg.get("invite_email"):
+            if not rows and not cfg.get("invite_email") and not cfg.get("follow_status"):
                 return counts
             admin = admin or KeycloakAdmin(cfg)
             stopped, refused = None, 0
@@ -604,6 +735,9 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
             # After the accounts: the invite mails, of this run and of earlier ones that failed.
             if stopped is None and cfg.get("invite_email"):
                 counts["INVITED"], stopped = send_waiting_invites(conn, admin, cfg)
+            # Last: the accounts of people whose record stopped being active, or is active again.
+            if stopped is None and cfg.get("follow_status"):
+                counts["CLOSED"], counts["REOPENED"], stopped = follow_status(conn, admin, cfg)
             if stopped is not None:
                 _logger.warning("Keycloak users: stopped, %s (runs again later)", stopped)
             conn.execute(text(RUN_OUTCOME), {"reason": stopped})
@@ -612,8 +746,9 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
             conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": _ADVISORY_LOCK})
             conn.commit()
     if any(counts.values()):
-        _logger.info("Keycloak users: %s created, %s linked, %s failed, %s invite mails sent",
-                     counts["CREATED"], counts["LINKED"], counts["FAILED"], counts["INVITED"])
+        _logger.info("Keycloak users: %s created, %s linked, %s failed, %s invite mails sent, %s disabled, %s enabled again",
+                     counts["CREATED"], counts["LINKED"], counts["FAILED"], counts["INVITED"],
+                     counts["CLOSED"], counts["REOPENED"])
     return counts
 
 

@@ -38,7 +38,9 @@ the reason in reports_to_reason ("Reports to" widget, data path key
 the designation still is. A file import and a DA Services push cannot bring a
 reason (their templates do not map one): a reason they send is not taken,
 and a stored one counts only while the person reported to stays. A reason for
-a person who fits the place is not kept.
+a person who fits the place is not kept. A file row refused for the place is
+told where the reason can be given: on the form (decided 16 Dec 2026: no
+column of the import sheet gives it).
 
 Where it is checked: on every save of the record (form section, change
 request, file import, DA Services push) by the DA domain service, on submit
@@ -55,13 +57,26 @@ from typing import Any
 from sqlalchemy import text
 
 from . import location_depth
-from .required_fields import _field_of, _walk
+from .required_fields import _field_of, _walk, is_blank
 
 KEY = "oan-reports-to-rank"
 # Why the person reported to is in another place.
 REASON = "reports_to_reason"
 REASON_MAX = 200
 OTHER_PLACE = " Or, to keep this person, give the reason they are in another place."
+# Said to a row of an import file, which cannot give the reason.
+USE_THE_FORM = (
+    " A person who reports to someone of another place is not imported from a file: register them on the form,"
+    " which asks for the reason."
+)
+
+
+def _from_a_file(record: dict) -> bool:
+    """A row of an import file in the registry portal: its source says so, and
+    it is not a DA Services push (which carries the record's reference there)."""
+    from .validation_rules import is_interactive
+
+    return not is_interactive(record) and is_blank(record.get("upstream_reference"))
 
 
 def rule_of(widget: Any) -> dict | None:
@@ -144,7 +159,7 @@ def problem(
     functional_record_id, position and geo_code_hierarchy_json), or None.
     With a reason in the record (reason_of) the place is not checked. With
     `may_give_reason` (the form) a place that does not fit says a reason may
-    be given."""
+    be given; a row of an import file is told to use the form."""
     who = str(candidate.get("functional_record_id") or record.get("reports_to") or "").strip()
     mine = rank_of(rule, record.get(position_field(rule)))
     theirs = rank_of(rule, candidate.get("position"))
@@ -169,7 +184,7 @@ def problem(
     if entry_id(candidate.get("geo_code_hierarchy_json"), level) != own:
         return (
             f"Reports to: {who} works in another {place}. Choose a person of this {place}."
-            + (OTHER_PLACE if may_give_reason else "")
+            + (OTHER_PLACE if may_give_reason else USE_THE_FORM if _from_a_file(record) else "")
         )
     return None
 

@@ -49,7 +49,11 @@ default).
 
 A username or an email Keycloak already has is not created again: the
 attribute and the roles are put on that account, and its password is left
-alone. An account that already carries another record's id is not touched:
+alone. One case is still invited: an account under the record's DA-ID that has
+nothing to sign in with (Users > Credentials is empty). An earlier run made
+it and failed before its mail, for example on a role Keycloak did not have,
+so once the record succeeds its row says `CREATED` and the mail is sent. An
+account found by its email under another username is never mailed. An account that already carries another record's id is not touched:
 the record fails with the reason, because two people in the register share an
 email. The registry refuses a shared email when a record is saved (README,
 "One email and one phone number per person"), but it compares only active
@@ -85,6 +89,35 @@ and no try is counted.
 
 An approval never waits for Keycloak and never fails because of it.
 
+## A person who is made inactive
+
+The account follows the record's status (the record header in the registry,
+README "Active and inactive"). At its next run, so within
+`DA_KEYCLOAK_RETRY_SECONDS`:
+
+- The account of a person who is no longer active is **disabled** and its
+  sessions are ended: no new sign-in, and no new token for a session that was
+  open. Nothing is deleted: the account keeps its roles and its password.
+- When the person is made active again, the account is **enabled** again. Only
+  an account this code disabled is enabled: one an administrator disabled by
+  hand stays as they left it.
+- An account that is not the record's own is left alone. That is an account
+  found by its email under another username when the record was linked: it may
+  be someone's login for other work. The row says so in `account_error`.
+
+The row of the record in `da_keycloak_users` keeps it: `account_closed` (true
+while this code holds the account disabled), `account_error` (what Keycloak
+said when the last try failed, or why the account was left alone) and
+`account_at`. A try that Keycloak refuses is made again after 15 minutes.
+`DA_KEYCLOAK_FOLLOW_STATUS=false` switches this off.
+
+```sql
+-- People who are not active and whose account is still open, or could not be closed:
+SELECT d.functional_record_id, d.record_status, k.account_closed, k.account_error, k.account_at
+FROM g2p_register_das d JOIN da_keycloak_users k ON k.internal_record_id = d.internal_record_id
+WHERE d.record_status <> 'ACTIVE' AND (NOT k.account_closed OR k.account_error IS NOT NULL);
+```
+
 ## What an administrator sets up once
 
 1. **Rights of the service account.** The worker signs in to Keycloak as the
@@ -106,8 +139,9 @@ An approval never waits for Keycloak and never fails because of it.
 | Setting | Meaning |
 |---|---|
 | `DA_KEYCLOAK_USERS_ENABLED` | `true` to switch it on |
-| `DA_KEYCLOAK_ROLES` | JSON, position code → roles; `*` is every position. A role is `client-id:Role name` or a realm role: `{"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}` |
+| `DA_KEYCLOAK_ROLES` | JSON, position code → roles; `*` is every position. A role is `client-id:Role name` or a realm role: `{"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}`. Write a name as Keycloak has it. A name that differs only in upper and lower case (`executive` for `Executive`) is still found, with a warning in the worker's log (`Keycloak has no role 'executive' ...; giving 'Executive'`) |
 | `DA_KEYCLOAK_INVITE_EMAIL` | On unless `false`: Keycloak mails each new account a link to set its own password (see "The invite mail"). Needs the realm's email settings. |
+| `DA_KEYCLOAK_FOLLOW_STATUS` | On unless `false`: the account of a person who is made inactive is disabled, and enabled again when they are active again (see "A person who is made inactive") |
 | `DA_KEYCLOAK_INVITE_ACTIONS` | Default `UPDATE_PASSWORD`; comma separated Keycloak required actions, for example `UPDATE_PASSWORD,VERIFY_EMAIL` |
 | `DA_KEYCLOAK_INVITE_LINK_SECONDS` | How long the link works. Default 259200 (3 days) |
 | `DA_KEYCLOAK_INVITE_CLIENT_ID`, `DA_KEYCLOAK_INVITE_REDIRECT_URI` | Optional, both together: where the person lands after the link, a client of the realm and one of its valid redirect URIs |
@@ -139,7 +173,8 @@ retry it, delete its row. Common reasons:
 | `last_error` | What to do |
 |---|---|
 | `Keycloak did not keep the attribute 'da_record_id': add it to the realm's user profile` | Step 2 above |
-| `Keycloak has no role ...` / `Keycloak has no client ...` | Correct `DA_KEYCLOAK_ROLES`, or create the role |
+| `Keycloak has no role ...` / `Keycloak has no client ...` | Correct `DA_KEYCLOAK_ROLES`, or create the role. The record is tried again by itself and the person then gets the invite mail |
+| `Keycloak has no role ..., and more than one that differs only in upper and lower case (...)` | Write the role's name in `DA_KEYCLOAK_ROLES` exactly as Keycloak has it |
 | `the Keycloak account '...' already belongs to another record (...): two people cannot share an email` | Correct the email of one of the two records, then delete the failed row |
 | `Keycloak refused the user (400): ...` | The record's name or email does not pass the realm's user profile rules |
 | `POST /users answered 500: ...` (or another request) | Keycloak failed on this record's request; what it said follows the colon. If every record shows it, look at Keycloak itself |
@@ -196,7 +231,9 @@ WHERE d.record_status = 'ACTIVE' AND d.functional_record_id NOT LIKE 'TEMP-%' AN
 
 - A later change of name, email or position in the register is not carried to
   the account.
-- An account is not disabled when its record stops being active.
+- The email of a person who is inactive is free for a new person in the register, but their disabled
+  account still holds it in Keycloak: the new person's account then fails with `already belongs to another
+  record`. Change the email on the old account in Keycloak, or use another email.
 - Accounts are not removed.
 
 ## Local stack

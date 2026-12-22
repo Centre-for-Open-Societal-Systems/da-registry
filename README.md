@@ -69,8 +69,22 @@ designation only. Only the form or a registry staff user's change
 request on `da_service_section_02` can give one; DA Services must not send it. A
 file import and a DA Services push cannot give one: they are checked for the
 place, except that a reason already approved still counts while a push keeps the
-same `reports_to`. A reason is stored only when the person
+same `reports_to`. A file row refused for the place is told to register the
+person on the form (decided 16 Dec 2026: the import sheet has no column for
+the reason). A reason is stored only when the person
 reported to is in another place.
+
+**Active and inactive.** A person who left, or a record made by mistake, is made
+Inactive, not deleted: on the record page, "Edit Details" on the header at the
+top (name, DA-ID, status), choose Inactive and write the reason. The record
+keeps its DA-ID and history and leaves the default list, search and export (use
+the status filter to see it), and the person's Keycloak account is disabled
+within a few minutes (`docs/keycloak-users.md`). The same header makes the
+person Active again. Inactive needs a reason and is refused while active people
+still report to the person; Active again is refused while someone else holds
+their Fayda ID, email or phone number. The change is applied without an approval
+in the registry, like every other DA change: it is approved in DA Services
+(`docs/da-services-staff-api.md` §5.2).
 
 ## Bulk import (CSV / Excel)
 
@@ -86,6 +100,10 @@ sections; the row becomes an intake submission with Source `CSV_IMPORT`.
 A row that cannot be used is rejected with a readable reason, recorded in
 `incoming_classified_data` (`transformation_latest_error_code` /
 `ingestion_latest_error_code`); the other rows carry on.
+
+Grandfather Name is required in a row, as on the form
+(`meta_data/zz-oan/97g_grandfather_name_required.sql`; a DA Services push may
+still leave it out, key `oan-optional-on-push`). Salutation stays optional.
 
 Approval of imports (`register_domain/services/import_approval_workflow.py` and
 `awe_service_token.py`): a submission created without a signed-in user (file

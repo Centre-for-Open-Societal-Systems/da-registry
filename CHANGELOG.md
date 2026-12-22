@@ -8,6 +8,24 @@ the git log and the pull requests.
 
 ### Added
 
+- A development agent can be made **Inactive**, and Active again, without deleting the record. The record section
+  at the top of a DA's page is now the platform's record header (name, DA-ID, status and the reason for it; the same
+  header the Crop Sown register has). The header names no picture, so the staff UI hides its empty picture slot
+  (`ui/staff-ui/overrides/src/oan/widgets/register.ts`): the photo stays in Personal details. A change request on
+  the header carries `record_status` and
+  `record_status_reason` (`meta_data/zz-oan/97f_record_status.sql`). An inactive person keeps their DA-ID and history
+  and leaves the default list, search and export. Rules (`register_domain/services/record_status.py`): Inactive
+  needs a reason; a person whom active people still report to cannot be made inactive; Active again is refused while
+  someone else holds the person's Fayda ID, email or phone number; the request changes nothing else. Archived is not
+  offered. Like every other DA change it is applied without an approval in the registry: it is approved in DA
+  Services, which sends it (decision of 15 Dec 2026). Until people lose `changeRequest:create` in the registry, anyone
+  who holds it can make a DA inactive from the portal. API: `docs/da-services-staff-api.md` §5.2.
+- The Keycloak account follows the record's status: within `DA_KEYCLOAK_RETRY_SECONDS` the worker disables the account
+  of a person who is no longer active and ends its sessions, and enables it again when the person is active again
+  (`keycloak_users.py`). Only an account under the record's own DA-ID is touched, and only one this code disabled is
+  enabled again. New columns on `da_keycloak_users`, added by the worker itself: `account_closed`, `account_error`,
+  `account_at`. `DA_KEYCLOAK_FOLLOW_STATUS=false` switches it off. See "A person who is made inactive" in
+  `docs/keycloak-users.md`.
 - A production release from `main`: `ci/deploy/oan-chart-prod.json` pins the staging rc ATI runs (`1.0.1-staging.1`)
   with ATI's values from oan-helm `environments/ati`, and a new operator job (`Jenkinsfile.operator`, on `main` only)
   with the actions `prod-dry-run` and `prod-deploy` deploys it to ATI (`ci/pipelines/prod.groovy`,
@@ -81,6 +99,20 @@ the git log and the pull requests.
 
 ### Changed
 
+- **Grandfather Name is required** on the DA form and in the DA import file
+  (`meta_data/zz-oan/97g_grandfather_name_required.sql`). The staff API refuses a new submission, and a change that
+  empties it, without it: a caller of the intake endpoints (DA Services included) must send `last_name`. A DA
+  Services push through the partner API may still leave it out (key `oan-optional-on-push`, `required_fields.py`);
+  its contract is unchanged. Records already in the register are not changed; one without a grandfather name is
+  asked for it the next time its Personal details are edited. Salutation stays optional. The Staff register is as
+  it was.
+- The DA import sheet (`import-templates/DA_Import_Template.xlsx` and `.csv`): the example row names a person
+  reported to; the notes say who a person may report to (a higher designation, in the same Woreda or Zone) and that
+  an executive officer's location is Region and Zone; the Salutation drop-down offers Miss and Ms and the Gender
+  drop-down Other, as the form does. The columns are the same 23.
+- A person who reports to someone of another Woreda or Zone is registered on the form, not from a file (decided
+  16 Dec 2026): the sheet has no column for the reason. A file row refused for the place now says so: "... register
+  them on the form, which asks for the reason." (`reporting_line.py`). A DA Services push is told what it was.
 - The Work location no longer shows a Country box (DA-607): Ethiopia, the one country, is chosen for the user and the
   boxes start at the Region. The stored location still begins with the country. DA and Staff forms.
 - The DA form has one section "Designation, location and reporting" (`da_service_section_02`, after the contact
@@ -134,6 +166,16 @@ the git log and the pull requests.
 
 ### Fixed
 
+- New Executive Officers got a Keycloak account without the `oan-client` role and without the set-password mail. The
+  role `executive` was renamed `Executive` in Keycloak on 8 Dec 2026, and the dev setting (`DA_KEYCLOAK_ROLES` in
+  `ci/deploy-dev.sh`) still had the old name; it now says `oan-client:Executive`. Staging and ATI take the setting
+  from oan-helm, where it needs the same correction. Two changes keep a renamed role from doing this again
+  (`keycloak_users.py`): a role name that differs from Keycloak's only in upper and lower case is found and given,
+  with a warning in the worker's log (two roles that differ only in case are not guessed between); and an account
+  that an earlier run made and could not finish is invited once its record succeeds. Before, the retry found the
+  account under its DA-ID, took it for one Keycloak already had (`LINKED`) and never sent the mail. It is now
+  recognised by having nothing to sign in with, and its row says `CREATED`. An account found by its email under
+  another username is still never mailed. See `docs/keycloak-users.md`.
 - One record could keep every later record from its Keycloak account and its set-password mail. When Keycloak
   refused a record's request (403, or a 5xx) the worker took Keycloak to be down, stopped the run without recording
   anything and started the next run at the same record, so nobody after it got an account, and nothing in the
