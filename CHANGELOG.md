@@ -99,6 +99,9 @@ the git log and the pull requests.
 
 ### Changed
 
+- The browser tab shows the square OAN icon of the openg2p-data theme: db-seed pins openg2p-data `ab99646` (its PR
+  #115; was `b0ab8ef`), and its theme sets the registry configuration's favicon in place of
+  `/images/common/oan_favicon.png`.
 - **Grandfather Name is required** on the DA form and in the DA import file
   (`meta_data/zz-oan/97g_grandfather_name_required.sql`). The staff API refuses a new submission, and a change that
   empties it, without it: a caller of the intake endpoints (DA Services included) must send `last_name`. A DA
