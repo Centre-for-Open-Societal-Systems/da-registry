@@ -162,6 +162,8 @@ registry:
       # mails each new account a link to set its password); then set it to
       # 'true' and add DA_KEYCLOAK_ROLES.
       DA_KEYCLOAK_USERS_ENABLED: 'false'
+      # The same for the Staff register, with its own roles (STAFF_KEYCLOAK_ROLES).
+      STAFF_KEYCLOAK_USERS_ENABLED: 'false'
     envVarsFrom:
       REGISTRY_CELERY_WORKERS_MASTER_DATA_DB_PASSWORD:
         secretKeyRef:

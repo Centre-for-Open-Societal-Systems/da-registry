@@ -8,6 +8,10 @@ the git log and the pull requests.
 
 ### Added
 
+- A person in the Staff register can get a Keycloak account, as a person in the DA register does: created under the
+  Staff ID once the record is approved, with the mail to set a password (`keycloak_users.py`). It has its own switch,
+  `STAFF_KEYCLOAK_USERS_ENABLED`, off by default, and its own roles, `STAFF_KEYCLOAK_ROLES`; without roles set the
+  account has none. The DA accounts are as before. See "The Staff register" in `docs/keycloak-users.md`.
 - A development agent can be made **Inactive**, and Active again, without deleting the record. The record section
   at the top of a DA's page is now the platform's record header (name, DA-ID, status and the reason for it; the same
   header the Crop Sown register has). The header names no picture, so the staff UI hides its empty picture slot
