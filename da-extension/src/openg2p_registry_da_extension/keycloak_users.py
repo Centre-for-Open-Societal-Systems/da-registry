@@ -1,4 +1,4 @@
-"""A Keycloak user for each person in the DA register.
+"""A Keycloak user for each person in the DA register and in the Staff register.
 
 Everyone in the register (development agents, supervisors, officers, the
 administrator) signs in to DA Services with a Keycloak account. Once a record
@@ -28,8 +28,13 @@ attribute and the roles are put on that account. An account that already
 carries another record's id is left alone and the record fails with a reason:
 two people in the register share an email, and one of them must be corrected.
 
-It is off unless DA_KEYCLOAK_USERS_ENABLED is "true", so a deployment does
-nothing until the service account has the rights and the settings are in.
+The Staff register goes the same way, with the Staff ID as the username, a
+switch of its own (STAFF_KEYCLOAK_USERS_ENABLED) and roles of its own
+(STAFF_KEYCLOAK_ROLES): the two registers share position codes for different
+posts (EXECUTIVE_OFFICER), so one never gets the other's roles.
+
+Each register is off until its switch is "true", so a deployment does nothing
+until the service account has the rights and the settings are in.
 
 When it runs: after the platform's worker task that gives a record its DA-ID,
 and every DA_KEYCLOAK_RETRY_SECONDS for what is due. What was done is kept in
@@ -49,7 +54,9 @@ Not covered: a later change of name, email or position is not carried to
 Keycloak, and an account is not disabled when its record stops being active.
 
 Settings (environment of the celery worker):
-  DA_KEYCLOAK_USERS_ENABLED       "true" to switch it on
+  DA_KEYCLOAK_USERS_ENABLED       "true" to switch it on for the DA register
+  STAFF_KEYCLOAK_USERS_ENABLED    "true" to switch it on for the Staff register;
+                                  the settings below are for both
   DA_KEYCLOAK_ADMIN_URL           https://<keycloak>/admin/realms/<realm>;
                                   default: derived from the token URL
   DA_KEYCLOAK_TOKEN_URL, DA_KEYCLOAK_CLIENT_ID, DA_KEYCLOAK_CLIENT_SECRET
@@ -76,6 +83,8 @@ Settings (environment of the celery worker):
                                   position; a role is "client-id:Role name"
                                   or "realm role":
                                   {"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}
+  STAFF_KEYCLOAK_ROLES            the same for the designations of the Staff
+                                  register; without it a staff account gets no role
   DA_KEYCLOAK_BATCH               records per run, default 25
   DA_KEYCLOAK_RETRY_SECONDS       default 600: how often it looks again, and
                                   the first wait after a failure
@@ -96,6 +105,8 @@ from typing import Any
 
 import httpx
 from sqlalchemy import text
+
+from .contact_uniqueness import REGISTERS
 
 _logger = logging.getLogger("da-keycloak-users")
 
@@ -154,12 +165,21 @@ EXISTING_COLUMNS = f"""
     WHERE table_schema = 'public' AND table_name = '{TABLE}'
 """
 
+# The registers by the name in their settings; their tables are named once, in contact_uniqueness.
+REGISTER_TABLES = dict(zip(("DA", "STAFF"), (register.register_table for register in REGISTERS), strict=True))
+# The people of every register; a statement reads those of the registers that are on.
+_COLUMNS = ("internal_record_id, functional_record_id, first_name, middle_name, last_name, email, position, "
+            "record_status, created_at")
+PEOPLE = "(" + " UNION ALL ".join(
+    f"""SELECT '{name}' AS register, {_COLUMNS} FROM "public"."{table}\"""" for name, table in REGISTER_TABLES.items()
+) + ")"
+
 PENDING = f"""
     SELECT d.internal_record_id, d.functional_record_id, d.first_name, d.middle_name, d.last_name,
-           d.email, d.position
-    FROM "public"."g2p_register_das" d
+           d.email, d.position, d.register
+    FROM {PEOPLE} d
     LEFT JOIN "public"."{TABLE}" k ON k.internal_record_id = d.internal_record_id
-    WHERE d.record_status = 'ACTIVE'
+    WHERE d.register = ANY(CAST(:registers AS text[])) AND d.record_status = 'ACTIVE'
       AND d.functional_record_id IS NOT NULL AND d.functional_record_id NOT LIKE 'TEMP-%'
       AND (k.internal_record_id IS NULL
            OR (k.status = 'FAILED' AND k.attempts < :max_attempts
@@ -207,8 +227,8 @@ INVITE_OUTCOME = f"""
 _ACCOUNTS = f"""
     SELECT k.internal_record_id, k.functional_record_id, k.keycloak_user_id
     FROM "public"."{TABLE}" k
-    JOIN "public"."g2p_register_das" d ON d.internal_record_id = k.internal_record_id
-    WHERE k.keycloak_user_id IS NOT NULL AND k.status IN ('CREATED', 'LINKED')
+    JOIN {PEOPLE} d ON d.internal_record_id = k.internal_record_id
+    WHERE d.register = ANY(CAST(:registers AS text[])) AND k.keycloak_user_id IS NOT NULL AND k.status IN ('CREATED', 'LINKED')
       AND {{which}}
       AND (k.account_error IS NULL OR k.account_at IS NULL OR k.account_at < now() - make_interval(secs => :wait))
     ORDER BY k.account_at NULLS FIRST, k.updated_at
@@ -289,8 +309,12 @@ def _delays(cfg: dict) -> list[int]:
     return list(cfg.get("retry_delays") or retry_plan(cfg.get("retry_seconds") or RETRY_STEPS[0], 7))
 
 
+def _registers(cfg: dict) -> list[str]:
+    return list(cfg.get("registers", ["DA"]))
+
+
 def _due(cfg: dict) -> dict:
-    """The parameters of PENDING and INVITES_PENDING."""
+    """The parameters of PENDING (with its registers) and INVITES_PENDING."""
     delays = _delays(cfg)
     return {"max_attempts": cfg.get("max_attempts") or len(delays) + 1, "delays": delays, "steps": len(delays),
             "batch": cfg["batch"]}
@@ -303,14 +327,17 @@ def settings() -> dict:
     token_url = _text("DA_KEYCLOAK_TOKEN_URL", shared["token_url"])
     retry_seconds = _number("DA_KEYCLOAK_RETRY_SECONDS", 600)
     delays = retry_plan(retry_seconds, _number("DA_KEYCLOAK_RETRY_DAYS", 7))
+    registers = [name for name in REGISTER_TABLES if _text(f"{name}_KEYCLOAK_USERS_ENABLED").lower() == "true"]
     return {
-        "enabled": _text("DA_KEYCLOAK_USERS_ENABLED").lower() == "true",
+        "enabled": bool(registers),
+        "registers": registers,
         "token_url": token_url,
         "client_id": _text("DA_KEYCLOAK_CLIENT_ID", shared["client_id"]),
         "client_secret": _text("DA_KEYCLOAK_CLIENT_SECRET", shared["client_secret"]),
         "admin_url": _text("DA_KEYCLOAK_ADMIN_URL", admin_url_of(token_url)).rstrip("/"),
         "attribute": _text("DA_KEYCLOAK_RECORD_ATTRIBUTE", "da_record_id"),
         "roles": role_mapping(_text("DA_KEYCLOAK_ROLES")),
+        "staff_roles": role_mapping(_text("STAFF_KEYCLOAK_ROLES")),
         # On unless it says "false": the mail is the only way an account gets its secret.
         "invite_email": _text("DA_KEYCLOAK_INVITE_EMAIL").lower() != "false",
         "follow_status": _text("DA_KEYCLOAK_FOLLOW_STATUS").lower() != "false",
@@ -338,17 +365,17 @@ def admin_url_of(token_url: str) -> str:
 
 
 def role_mapping(raw: str) -> dict[str, list[str]]:
-    """The DA_KEYCLOAK_ROLES setting; anything that is not a JSON object of
+    """A roles setting (DA_KEYCLOAK_ROLES, STAFF_KEYCLOAK_ROLES); anything that is not a JSON object of
     lists gives no roles and a logged error, never a stopped worker."""
     if not raw:
         return {}
     try:
         value = json.loads(raw)
     except ValueError:
-        _logger.error("DA_KEYCLOAK_ROLES is not valid JSON; no roles will be given")
+        _logger.error("A KEYCLOAK_ROLES setting is not valid JSON; no roles will be given")
         return {}
     if not isinstance(value, dict):
-        _logger.error("DA_KEYCLOAK_ROLES must be a JSON object of position -> roles; no roles will be given")
+        _logger.error("A KEYCLOAK_ROLES setting must be a JSON object of position -> roles; no roles will be given")
         return {}
     return {str(k): [str(r) for r in v] for k, v in value.items() if isinstance(v, list)}
 
@@ -576,7 +603,7 @@ def ensure_user(admin: KeycloakAdmin, record: dict, cfg: dict) -> tuple[str, str
             # Keycloak has the email under another username: that account is theirs.
             user = admin.find(email=wanted.get("email", "")) if wanted.get("email") else None
             if user is None:
-                raise ValueError("Keycloak says the user exists, and no user has this DA-ID or this email")
+                raise ValueError("Keycloak says the user exists, and no user has this ID or this email")
     elif not admin.has_credentials(user["id"]):
         # Nobody can sign in to this account yet: an earlier run made it under the
         # DA-ID and failed before its invite mail (a role Keycloak did not have,
@@ -596,7 +623,8 @@ def ensure_user(admin: KeycloakAdmin, record: dict, cfg: dict) -> tuple[str, str
         raise ValueError(
             f"Keycloak did not keep the attribute {cfg['attribute']!r}: add it to the realm's user profile"
         )
-    admin.give_roles(user["id"], roles_for(record.get("position"), cfg["roles"]))
+    roles = cfg.get("staff_roles", {}) if record.get("register") == "STAFF" else cfg["roles"]
+    admin.give_roles(user["id"], roles_for(record.get("position"), roles))
     return str(user["id"]), status
 
 
@@ -656,7 +684,7 @@ def follow_status(conn, admin: KeycloakAdmin, cfg: dict) -> tuple[int, int, str 
     that Keycloak no longer has is marked with the reason and left. One that
     Keycloak refuses is recorded and tried again after ACCOUNT_WAIT; Keycloak
     out of reach stops the step and marks nothing."""
-    params = {"batch": cfg["batch"], "wait": ACCOUNT_WAIT}
+    params = {"batch": cfg["batch"], "wait": ACCOUNT_WAIT, "registers": _registers(cfg)}
     done, refused = {False: 0, True: 0}, 0
     for query, enabled in ((ACCOUNTS_TO_CLOSE, False), (ACCOUNTS_TO_OPEN, True)):
         for row in conn.execute(text(query), params).mappings().all():
@@ -665,7 +693,7 @@ def follow_status(conn, admin: KeycloakAdmin, cfg: dict) -> tuple[int, int, str 
                 answer = admin.set_enabled(row["keycloak_user_id"], enabled, row["functional_record_id"])
                 refused = 0
                 if answer == "FOREIGN":
-                    outcome["error"] = "the account is under another username, not the DA-ID: left as it is"
+                    outcome["error"] = "the account is under another username, not the record's ID: left as it is"
                 elif answer == "GONE":
                     outcome["error"] = "Keycloak no longer has this account"
                 else:
@@ -703,7 +731,7 @@ def sync_pending(engine, cfg: dict | None = None, admin: KeycloakAdmin | None = 
             conn.execute(text(CREATE_RUNS_TABLE))
             conn.commit()
             add_invite_columns(conn)
-            rows = conn.execute(text(PENDING), _due(cfg)).mappings().all()
+            rows = conn.execute(text(PENDING), {**_due(cfg), "registers": _registers(cfg)}).mappings().all()
             if not rows and not cfg.get("invite_email") and not cfg.get("follow_status"):
                 return counts
             admin = admin or KeycloakAdmin(cfg)
