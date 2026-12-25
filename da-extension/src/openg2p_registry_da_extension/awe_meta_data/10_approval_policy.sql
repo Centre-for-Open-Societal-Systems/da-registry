@@ -29,3 +29,14 @@ WHERE p."id" = v."id"
   AND (p."name", p."description", p."artifact_type", p."forbid_self_approval", p."forbid_repeat_approvers")
       IS DISTINCT FROM
       (v."name", v."description", v."artifact_type", v."forbid_self_approval", v."forbid_repeat_approvers");
+
+-- Role-based policies (validator, then data supervisor). Each stage is satisfied by one decision (any-n, 1) from the
+-- stage's role or from Operations Administrator on this registry's staff portal client. Self-approval and repeat
+-- approvers are allowed. Bound in meta_data/awe-integration/g2p_registry_awe_policy_configurations.sql.
+INSERT INTO "public"."approval_policy" (
+    "id", "policy_key", "version", "name", "description", "status", "artifact_type",
+    "created_by", "forbid_self_approval", "forbid_repeat_approvers", "created_at", "updated_at"
+)
+VALUES
+    ('89e7ba09-18c8-5da7-928f-4dc56b2b25b3', 'registry.intake_form.da.validator-supervisor', 1, 'da intake form: Intake Validator then Data Supervisor', NULL::text, 'active', 'registry.intake_form', 'seed', FALSE, FALSE, NOW(), NOW())
+ON CONFLICT DO NOTHING;

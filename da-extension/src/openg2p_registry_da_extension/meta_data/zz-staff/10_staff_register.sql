@@ -23,8 +23,9 @@
 -- in the Helm values) and register_domain/id_generator.
 --
 -- Approval. Registering a staff member (web form or file import) uses the
--- two-stage policy registry.intake_form.da, the same stages and approvers as
--- a development agent. A change to a staff member has a policy of its own,
+-- two-stage policy registry.intake_form.da. (A development agent's intake uses
+-- registry.intake_form.da.validator-supervisor, approved by role.) A change to
+-- a staff member has a policy of its own,
 -- registry.change_request.staff, with the same two stages and approvers
 -- (awe_meta_data/50_staff_change_request.sql): a change to a development
 -- agent is applied without an approval here, a change to staff is not.

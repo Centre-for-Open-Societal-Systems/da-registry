@@ -41,11 +41,12 @@ def test_registry_bindings_join_the_awe_policies():
         text(AWE / "10_approval_policy.sql"))}
     stages = {sid: (pid, int(order)) for sid, pid, order in re.findall(
         rf"\('({UUID})', '({UUID})', (\d+), '", text(AWE / "20_approval_stage.sql"))}
-    rules = re.findall(rf"\('({UUID})', '({UUID})', 'user', '", text(AWE / "30_approver_rule.sql"))
+    rules = re.findall(rf"\('({UUID})', '({UUID})', '(?:user|role)', '", text(AWE / "30_approver_rule.sql"))
     # DA, its two child registers and Staff; the DA form and the Staff form. The bindings read here are the DA
-    # register's (awe-integration); Staff's are in zz-staff and name the same two policies for now.
-    assert len(registers) == 4 and len(forms) == 2 and len(bindings) == 2
-    assert len(policies) == 2 and len(stages) == 4 and len(rules) == 8
+    # register's (awe-integration); Staff's are in zz-staff, and its form still uses registry.intake_form.da.
+    staff_form_keys = set(re.findall(r"'registry\.intake_form','([^']+)'", text(META / "zz-staff/10_staff_register.sql")))
+    assert len(registers) == 4 and len(forms) == 2 and len(bindings) == 2 and len(staff_form_keys) == 1
+    assert len(policies) == 3 and len(stages) == 6 and len(rules) == 12
 
     by_key = {key: (status, artifact) for key, status, artifact in policies.values()}
     problems = []
@@ -65,5 +66,5 @@ def test_registry_bindings_join_the_awe_policies():
     problems += [("stage", "no AWE policy", sid) for sid, (pid, _) in stages.items() if pid not in policies]
     problems += [("rule", "no such stage", rid, sid) for rid, sid in rules if sid not in stages]
     problems += [("stage", "no approver rule", sid) for sid in stages if sid not in {s for _, s in rules}]
-    assert {key for *_, key in bindings} == {key for key, _, _ in policies.values()}
+    assert {key for *_, key in bindings} | staff_form_keys == {key for key, _, _ in policies.values()}
     assert not problems, problems

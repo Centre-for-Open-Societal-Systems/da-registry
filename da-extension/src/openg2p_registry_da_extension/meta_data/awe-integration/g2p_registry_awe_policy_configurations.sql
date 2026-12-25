@@ -6,5 +6,5 @@ INSERT INTO "public"."g2p_registry_awe_policy_configurations" (
     "section_id", "policy_type", "policy_key", "context_field_names"
 ) VALUES
     ('6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb0', 'REGISTER', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90', '', '', 'registry.change_request', 'registry.change_request.da', 'null'),
-    ('6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb1', 'INTAKE_FORM', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f91', '', 'registry.intake_form', 'registry.intake_form.da', 'null')
+    ('6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3fb1', 'INTAKE_FORM', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f91', '', 'registry.intake_form', 'registry.intake_form.da.validator-supervisor', 'null')
 ON CONFLICT ("awe_policy_config_id") DO NOTHING;
