@@ -40,7 +40,7 @@ export default function Header() {
                         <img
                             src={logoSrc}
                             alt=""
-                            className="h-8 max-h-full w-auto max-w-[40%] shrink-0 object-contain object-left sm:h-9"
+                            className="h-8 max-h-full w-auto max-w-[60%] shrink-0 object-contain object-left sm:h-9"
                         />
                     ) : (
                         <Image
