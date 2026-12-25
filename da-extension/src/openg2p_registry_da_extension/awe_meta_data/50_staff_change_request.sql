@@ -15,7 +15,8 @@
 -- named rules below are added only to a stage that has no approver yet.
 --
 -- Registering a staff member (web form or file import) still uses
--- registry.intake_form.da: the same two stages as a development agent.
+-- registry.intake_form.da. A development agent's intake uses
+-- registry.intake_form.da.validator-supervisor instead.
 -- The Staff register names this policy in meta_data/zz-staff/10_staff_register.sql.
 -- Ids: policy ...4a40, stages ...4a41 / ...4a42, approver rules ...4a43 to ...4a46.
 WITH v("id","policy_key","version","name","description","status","artifact_type",
