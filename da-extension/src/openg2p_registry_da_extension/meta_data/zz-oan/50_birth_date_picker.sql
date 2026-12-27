@@ -1,5 +1,5 @@
 -- Date of birth is one Gregorian date field with an Ethiopian display twin,
--- every other date in the registries (zz-staff/98_ethiopian_dates.sql sets the
+-- every other date in the registries (98_ethiopian_dates.sql sets the
 -- calendar), in place of the two number boxes for the month and year of birth.
 -- It is the platform's own birth_date column. The server fills birth_month_ec
 -- and birth_year_ec from it on save, so imports that carry only the month and
