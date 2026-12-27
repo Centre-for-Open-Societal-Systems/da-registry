@@ -103,7 +103,9 @@ the git log and the pull requests.
 
 ### Changed
 
-- The staff portal shows the ARTI logo and tab icon: openg2p-data is pinned to `7c216d4` (its PR #119; was `ab99646`).
+- The staff portal shows the ARTI logo and tab icon: openg2p-data is pinned to `7c216d4` (its PR #119; was
+  `ab99646`). The fallback images and the logo in the registry configuration seed use the ARTI alternate logo and
+  sunrise symbol.
 - The browser tab shows the square OAN icon of the openg2p-data theme: db-seed pins openg2p-data `ab99646` (its PR
   #115; was `b0ab8ef`), and its theme sets the registry configuration's favicon in place of
   `/images/common/oan_favicon.png`.
