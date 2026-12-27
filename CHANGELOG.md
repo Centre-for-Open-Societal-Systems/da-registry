@@ -103,6 +103,9 @@ the git log and the pull requests.
 
 ### Changed
 
+- The staff portal's fallback logo and tab icon images, and the logo in the registry configuration seed, are the ARTI
+  alternate logo and sunrise symbol. A seeded portal still takes both from the openg2p-data theme, so it shows ARTI
+  only after `OPENG2P_DATA_REF` moves to a commit with openg2p-data PR #119.
 - The browser tab shows the square OAN icon of the openg2p-data theme: db-seed pins openg2p-data `ab99646` (its PR
   #115; was `b0ab8ef`), and its theme sets the registry configuration's favicon in place of
   `/images/common/oan_favicon.png`.
