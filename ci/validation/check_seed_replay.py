@@ -6,6 +6,7 @@ not touch any existing database. awe_meta_data/ belongs to the AWE database and 
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,6 +17,12 @@ import uuid
 API_IMAGE = os.environ.get("SEED_REPLAY_API_IMAGE", "registry/staff-api:ci")
 SEED_IMAGE = os.environ.get("SEED_REPLAY_SEED_IMAGE", "registry/db-seed:ci")
 DATABASE = "seed_replay"
+SECTION_FIXTURES = (
+    "da_identity_section_01",
+    "da_service_section_02",
+    "da_dependent_section_06",
+    "da_contact_section_04",
+)
 
 
 def command(*args: str, data: bytes | None = None) -> str:
@@ -41,6 +48,21 @@ def main() -> None:
             f"SELECT md5(coalesce(string_agg(row, chr(10) ORDER BY row), '')) FROM "
             f"(SELECT (to_jsonb(t) - ARRAY['created_at', 'updated_at'])::text AS row FROM \"{table}\" t) rows"
         ).strip() for table in tables}
+
+    def verify_section_fixtures() -> None:
+        fixtures = Path(__file__).resolve().parents[2] / "ui" / "staff-ui" / "tests" / "fixtures"
+        for section_id in SECTION_FIXTURES:
+            actual = psql(
+                "SELECT json_build_object('section', section_ui_schema, 'sectionId', section_id, "
+                "'sectionRegisterId', section_register_id)::text "
+                f"FROM g2p_register_sections WHERE section_id = '{section_id}'"
+            ).strip()
+            if not actual:
+                raise RuntimeError(f"Seed did not create section {section_id}")
+            fixture = fixtures / f"{section_id}.json"
+            expected = fixture.read_text(encoding="utf-8")
+            if json.loads(actual) != json.loads(expected):
+                raise RuntimeError(f"Seed output for {section_id} differs from {fixture}")
 
     try:
         command("docker", "network", "create", name)
@@ -78,12 +100,14 @@ def main() -> None:
                         psql(path.read_bytes())
                     except RuntimeError as error:
                         raise RuntimeError(f"pass {attempt}, {path.relative_to(root).as_posix()}: {error}") from error
+                verify_section_fixtures()
                 snapshots.append(snapshot())
         first, second = snapshots
         changed = sorted(table for table in first if first[table] != second.get(table))
         if changed:
             raise RuntimeError(f"A second seed run changed: {', '.join(changed)}")
-        print(f"seed replay PASS: {len(files)} files, run twice; {len(second)} tables, none changed by the second run")
+        print(f"seed replay PASS: {len(files)} files, run twice; {len(second)} tables stable; "
+              f"{len(SECTION_FIXTURES)} section fixtures matched on each run")
     finally:
         subprocess.run(["docker", "rm", "--force", container, database], capture_output=True)
         subprocess.run(["docker", "network", "rm", name], capture_output=True)

@@ -81,9 +81,44 @@ BEGIN
   RETURN result;
 END $$;
 
-UPDATE "public"."g2p_register_sections"
-SET section_ui_schema = pg_temp.oan_ethiopian_dates(section_ui_schema)
-WHERE section_ui_schema IS NOT NULL;
+DO $$
+DECLARE
+  before_counts jsonb;
+  changed text;
+BEGIN
+  SELECT jsonb_object_agg(section_id, jsonb_build_array(widgets, panels))
+    INTO before_counts
+  FROM (
+    SELECT section_id,
+           (SELECT count(*) FROM jsonb_path_query(section_ui_schema,
+             'lax $.** ? (exists(@.widget) && @.widget != "oan-ethiopian-twin")')) AS widgets,
+           (SELECT count(*) FROM jsonb_path_query(section_ui_schema,
+             'lax $.** ? (exists(@."panel-id"))')) AS panels
+    FROM "public"."g2p_register_sections"
+    WHERE section_ui_schema IS NOT NULL
+  ) AS counts;
+
+  UPDATE "public"."g2p_register_sections"
+  SET section_ui_schema = pg_temp.oan_ethiopian_dates(section_ui_schema)
+  WHERE section_ui_schema IS NOT NULL;
+
+  SELECT string_agg(section_id, ', ' ORDER BY section_id)
+    INTO changed
+  FROM (
+    SELECT section_id,
+           (SELECT count(*) FROM jsonb_path_query(section_ui_schema,
+             'lax $.** ? (exists(@.widget) && @.widget != "oan-ethiopian-twin")')) AS widgets,
+           (SELECT count(*) FROM jsonb_path_query(section_ui_schema,
+             'lax $.** ? (exists(@."panel-id"))')) AS panels
+    FROM "public"."g2p_register_sections"
+    WHERE section_ui_schema IS NOT NULL
+  ) AS counts
+  WHERE before_counts->section_id IS DISTINCT FROM jsonb_build_array(widgets, panels);
+
+  IF changed IS NOT NULL THEN
+    RAISE EXCEPTION 'Ethiopian date seed changed widget or panel counts in sections: %', changed;
+  END IF;
+END $$;
 
 DO $$
 DECLARE
