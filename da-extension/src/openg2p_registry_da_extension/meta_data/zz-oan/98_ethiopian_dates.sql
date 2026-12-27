@@ -32,9 +32,9 @@ BEGIN
           'widget-label', 'Ethiopian date',
           'widget-readonly', true,
           'widget-required', false,
-          'widget-data-path', a.value->>'widget-data-path',
-          'widget-gregorian-field', a.value->>'widget-data-path',
-          'widget-twin-save', false
+          'widget-gregorian-field', jsonb_extract_path_text(a.value, 'widget-data-path'),
+          'widget-twin-save', false,
+          'widget-data-path', jsonb_extract_path_text(a.value, 'widget-data-path')
         ), 2
         WHERE jsonb_typeof(a.value) = 'object'
           AND a.value->>'widget' IN ('date', 'oan-next-due-date', 'oan-ethiopian-date-input')
