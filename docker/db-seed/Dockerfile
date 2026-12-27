@@ -11,7 +11,7 @@
 ARG RP_VERSION=1.2.2-rc.614
 FROM openg2p/openg2p-registry-db-seed:${RP_VERSION}
 ARG OPENG2P_DATA_REPO=https://github.com/Centre-for-Open-Societal-Systems/openg2p-data.git
-ARG OPENG2P_DATA_REF=ab996468353f68b8488f5b1483bf551fb1206ed4
+ARG OPENG2P_DATA_REF=7c216d41fb4dae2e38d6a64c3d52fee8a9d9ddd5
 RUN rm -rf /openg2p-data \
  && mkdir /openg2p-data && cd /openg2p-data \
  && git init -q \
