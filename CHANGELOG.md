@@ -177,6 +177,8 @@ the git log and the pull requests.
 
 ### Fixed
 
+- The ARTI logo in the staff portal header shows 32 px tall and no longer overflows the header: openg2p-data is
+  pinned to `228300d` (its PR #120; was `7c216d4`).
 - New Executive Officers got a Keycloak account without the `oan-client` role and without the set-password mail. The
   role `executive` was renamed `Executive` in Keycloak on 8 Dec 2026, and the dev setting (`DA_KEYCLOAK_ROLES` in
   `ci/deploy-dev.sh`) still had the old name; it now says `oan-client:Executive`. Staging and ATI take the setting
