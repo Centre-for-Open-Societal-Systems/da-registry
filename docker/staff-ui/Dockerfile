@@ -13,9 +13,12 @@ WORKDIR /open/da-registry/ui/staff-ui
 COPY ui/staff-ui/package.json ui/staff-ui/.npmrc ui/staff-ui/deps.json ./
 COPY ui/staff-ui/scripts ./scripts
 COPY ui/staff-ui/overrides ./overrides
+COPY ui/staff-ui/tests ./tests
+COPY ui/staff-ui/vitest.config.mts ./vitest.config.mts
 
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm install
+RUN npm run test:client
 # The sample files of the bulk uploads (Import from file -> Download sample file,
 # overrides/src/oan/sampleFiles.ts), served from /import-templates/. Copied after
 # npm install has materialized .app/, before the build copies .app/public.

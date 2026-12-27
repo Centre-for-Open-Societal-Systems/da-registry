@@ -79,7 +79,7 @@ WITH parts AS (
           'widget', 'date', 'widget-id', 'joined_date', 'widget-type', 'input',
           'widget-label', 'Joining date', 'widget-readonly', false, 'widget-required', false,
           'widget-data-path', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90.joined_date',
-          'widget-data-format', jsonb_build_object('calendar', 'ethiopic', 'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),
+          'widget-data-format', jsonb_build_object('calendar', 'gregory', 'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),
           'widget-data-options', jsonb_build_object('maxDate', 'today', 'maxDateMessage', 'Enter a joining date that has passed.')))) AS position_panel,
     -- Right: the person they report to.
     jsonb_build_object(
