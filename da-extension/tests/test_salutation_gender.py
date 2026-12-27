@@ -151,8 +151,8 @@ class MetadataTests(unittest.TestCase):
         self.assertLessEqual({g for gs in RULE.values() for g in gs}, set(re.findall(r"`([A-Za-z]+)`", genders.split("|")[3])))
 
     def test_it_runs_after_the_section_is_built_and_before_the_dates(self):
-        names = sorted(p.name for p in (META / "zz-oan").glob("*.sql"))
-        self.assertLess(names.index("97d_salutation_and_gender.sql"), names.index("98_ethiopian_dates.sql"))
+        names = sorted(p.relative_to(META).as_posix() for p in META.rglob("*.sql"))
+        self.assertLess(names.index("zz-oan/97d_salutation_and_gender.sql"), names.index("zz-staff/98_ethiopian_dates.sql"))
 
 
 if __name__ == "__main__":

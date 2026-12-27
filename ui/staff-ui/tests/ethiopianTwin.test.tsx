@@ -20,6 +20,7 @@ const IDENTITY = seeded('da_identity_section_01');
 const SERVICE = seeded('da_service_section_02');
 const CONTACT = seeded('da_contact_section_04');
 const DEPENDENTS = seeded('da_dependent_section_06');
+const STAFF_IDENTITY = seeded('staff_identity_section_01');
 const PERSON = IDENTITY.sectionRegisterId;
 const formId = (seed: SeededSection) => String(seed.section['section-id'] ?? seed.sectionId);
 
@@ -74,7 +75,7 @@ function allWidgets(value: unknown): Array<Record<string, any>> {
 }
 
 it('seeded twins preserve each date condition without duplicating validation options', () => {
-    for (const section of [IDENTITY, SERVICE, DEPENDENTS]) {
+    for (const section of [IDENTITY, SERVICE, DEPENDENTS, STAFF_IDENTITY]) {
         const widgets = allWidgets(section.section);
         for (const date of widgets.filter((widget) => ['date', 'oan-next-due-date'].includes(widget.widget) && widget['widget-readonly'] !== true)) {
             const twin = date['column-key']
@@ -137,6 +138,19 @@ it('SectionRenderer shows, changes and clears birth date twin without adding sav
     const change = rendered.saveCalls[0].change as { records: Array<Record<string, unknown>> };
     expect(change.records[0].birth_date).toBe('2023-09-13');
     expect(change.records[0]).not.toHaveProperty('birth_date_ec');
+});
+
+it('Staff SectionRenderer shows the Ethiopian twin for its Gregorian birth date', async () => {
+    const rendered = renderSections([STAFF_IDENTITY], {
+        [STAFF_IDENTITY.sectionRegisterId]: { birth_date: null },
+    });
+    openSection(rendered.view.container, formId(STAFF_IDENTITY));
+    await waitFor(() => expect(editableSection(rendered.view.container, formId(STAFF_IDENTITY))).not.toBeNull());
+    const edit = editableSection(rendered.view.container, formId(STAFF_IDENTITY))!;
+    const date = edit.querySelector('input[type="date"]') as HTMLInputElement;
+    expect(date.value).toBe('');
+    fireEvent.change(date, { target: { value: '2023-09-12' } });
+    await waitFor(() => expect(edit.textContent).toContain('2016-01-01'));
 });
 
 it('SectionRenderer adds and edits dependent rows with a display-only Ethiopian twin', async () => {

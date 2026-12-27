@@ -7,9 +7,15 @@ every editable date.
 
 import json
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[2]
-SQL = Path(__file__).resolve().parents[1] / "src/openg2p_registry_da_extension/meta_data/zz-oan/98_ethiopian_dates.sql"
+SQL = Path(__file__).resolve().parents[1] / "src/openg2p_registry_da_extension/meta_data/zz-staff/98_ethiopian_dates.sql"
+STAFF_SEED = SQL.parent / "10_staff_register.sql"
+DATE_SEED = re.compile(
+    r"(?:'widget'\s*,\s*'date'|\"widget\"\s*:\s*\"date\"|"
+    r"@\.widget\s*==\s*\"date\"|'calendar'\s*,\s*'ethiopic')"
+)
 
 
 def test_staff_ui_is_built_on_a_platform_with_the_calendar():
@@ -33,6 +39,20 @@ def test_metadata_sets_gregorian_and_adds_a_read_only_ethiopian_twin():
     assert "Staff-entered dates not on the Gregorian calendar" in text
 
 
-def test_metadata_runs_after_every_other_overlay():
-    later = [p.name for p in SQL.parent.glob("*.sql") if p.name > SQL.name]
-    assert later == []
+def test_staff_seed_does_not_set_an_ethiopian_date_picker():
+    text = STAFF_SEED.read_text(encoding="utf-8")
+    assert text.count('"calendar": "gregory"') == 2
+    assert '"calendar": "ethiopic"' not in text
+
+
+def test_date_seed_runs_after_every_other_seed_that_sets_a_date():
+    metadata = SQL.parent.parent
+    seed_files = sorted(metadata.rglob("*.sql"), key=lambda path: path.relative_to(metadata).as_posix())
+    later_date_seeds = [
+        path.relative_to(metadata).as_posix()
+        for path in seed_files
+        if path != SQL
+        and path.relative_to(metadata).as_posix() > SQL.relative_to(metadata).as_posix()
+        and DATE_SEED.search(path.read_text(encoding="utf-8"))
+    ]
+    assert later_date_seeds == []

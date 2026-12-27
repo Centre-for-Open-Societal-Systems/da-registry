@@ -295,12 +295,12 @@ class MetadataTests(unittest.TestCase):
     SQL = (ZZ_OAN / "97c_designation_location_reporting.sql").read_text()
 
     def test_it_runs_after_the_parts_are_built_and_before_the_dates(self):
-        names = sorted(p.name for p in ZZ_OAN.glob("*.sql"))
-        at = names.index("97c_designation_location_reporting.sql")
+        names = sorted(p.relative_to(ZZ_OAN.parent).as_posix() for p in ZZ_OAN.parent.rglob("*.sql"))
+        at = names.index("zz-oan/97c_designation_location_reporting.sql")
         for before in ("85_position_and_reporting.sql", "87_joining_after_birth.sql", "95_work_location.sql",
                        "97b_designation.sql"):
-            self.assertLess(names.index(before), at, before)
-        self.assertGreater(names.index("98_ethiopian_dates.sql"), at)
+            self.assertLess(names.index(f"zz-oan/{before}"), at, before)
+        self.assertGreater(names.index("zz-staff/98_ethiopian_dates.sql"), at)
 
     def test_one_vertical_panel_stacks_the_three_parts(self):
         self.assertIn("'panel-id', 'da_designation_location_reporting',\n        'panel-orientation', 'vertical'", self.SQL)

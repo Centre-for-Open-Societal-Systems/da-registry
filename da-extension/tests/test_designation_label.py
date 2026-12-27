@@ -34,9 +34,9 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(SQL.count('UPDATE "public"."g2p_register_'), 2)
 
     def test_it_runs_after_the_files_that_write_the_old_word_and_before_the_dates(self):
-        names = sorted(p.name for p in OAN.glob("*.sql"))
-        self.assertGreater(names.index("97b_designation.sql"), names.index("85_position_and_reporting.sql"))
-        self.assertLess(names.index("97b_designation.sql"), names.index("98_ethiopian_dates.sql"))
+        names = sorted(p.relative_to(OAN.parent).as_posix() for p in OAN.parent.rglob("*.sql"))
+        self.assertGreater(names.index("zz-oan/97b_designation.sql"), names.index("zz-oan/85_position_and_reporting.sql"))
+        self.assertLess(names.index("zz-oan/97b_designation.sql"), names.index("zz-staff/98_ethiopian_dates.sql"))
 
     def test_the_field_and_the_list_keep_their_names(self):
         statements = "\n".join(line for line in SQL.splitlines() if not line.lstrip().startswith("--"))

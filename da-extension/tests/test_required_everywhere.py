@@ -304,9 +304,10 @@ class TestGrandfatherNameIsRequired(unittest.TestCase):
 
     def test_the_file_is_there_and_runs_after_the_status_and_before_the_dates(self):
         self.assertTrue(self.path.is_file(), self.path.name)
-        names = sorted(p.name for p in self.folder.glob("*.sql"))
-        self.assertLess(names.index("97f_record_status.sql"), names.index(self.path.name))
-        self.assertLess(names.index(self.path.name), names.index("98_ethiopian_dates.sql"))
+        metadata = self.folder.parent
+        names = sorted(p.relative_to(metadata).as_posix() for p in metadata.rglob("*.sql"))
+        self.assertLess(names.index("zz-oan/97f_record_status.sql"), names.index(self.path.relative_to(metadata).as_posix()))
+        self.assertLess(self.path.relative_to(metadata).as_posix(), "zz-staff/98_ethiopian_dates.sql")
 
     def test_it_marks_the_grandfather_name_of_the_da_personal_details(self):
         self.assertIn("result ->> 'widget-id' = 'last_name'", self.sql)

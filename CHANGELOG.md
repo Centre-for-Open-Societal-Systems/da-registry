@@ -8,6 +8,7 @@ the git log and the pull requests.
 
 ### Added
 
+- Staff and DA staff-entered birth and joining dates use Gregorian pickers with read-only Ethiopian dates beside them.
 - A person in the Staff register can get a Keycloak account, as a person in the DA register does: created under the
   Staff ID once the record is approved, with the mail to set a password (`keycloak_users.py`). It has its own switch,
   `STAFF_KEYCLOAK_USERS_ENABLED`, off by default, and its own roles, `STAFF_KEYCLOAK_ROLES`; without roles set the

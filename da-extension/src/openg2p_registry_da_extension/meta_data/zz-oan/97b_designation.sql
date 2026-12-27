@@ -6,7 +6,7 @@
 -- heading still loads, the import reads either.
 --
 -- Explicit texts on the DA register's own rows, so it can run again; it sorts
--- before 98_ethiopian_dates.sql, which runs last.
+-- before zz-staff/98_ethiopian_dates.sql, which runs last.
 UPDATE "public"."g2p_register_sections"
 SET "section_ui_schema" = replace(replace(replace("section_ui_schema"::text,
         '"widget-label": "Position"', '"widget-label": "Designation"'),

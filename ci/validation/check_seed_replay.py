@@ -22,6 +22,7 @@ SECTION_FIXTURES = (
     "da_service_section_02",
     "da_dependent_section_06",
     "da_contact_section_04",
+    "staff_identity_section_01",
 )
 
 
