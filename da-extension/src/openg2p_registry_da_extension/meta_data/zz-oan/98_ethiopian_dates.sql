@@ -14,41 +14,49 @@ DECLARE
   result jsonb;
 BEGIN
   IF jsonb_typeof(node) = 'array' THEN
-    SELECT COALESCE(jsonb_agg(item ORDER BY ord, subord), '[]'::jsonb)
+    SELECT COALESCE(jsonb_agg(expanded.item ORDER BY a.ord, expanded.subord), '[]'::jsonb)
       INTO result
-    FROM (
-      SELECT child.item, a.ord, child.subord
-      FROM jsonb_array_elements(node) WITH ORDINALITY AS a(value, ord)
-      CROSS JOIN LATERAL (
-        SELECT pg_temp.oan_ethiopian_dates(a.value) AS item, 1 AS subord
-        WHERE jsonb_typeof(a.value) = 'object'
-          AND a.value->>'widget' IN ('date', 'oan-next-due-date', 'oan-ethiopian-date-input')
-          AND COALESCE((a.value->>'widget-readonly')::boolean, false) = false
-        UNION ALL
-        SELECT jsonb_build_object(
-          'widget', 'oan-ethiopian-twin',
-          'widget-id', COALESCE(a.value->>'widget-id', a.value->>'column-key', 'date') || '_ethiopian_twin',
-          'widget-type', 'input',
-          'widget-label', 'Ethiopian date',
-          'widget-readonly', true,
-          'widget-required', false,
-          'widget-gregorian-field', jsonb_extract_path_text(a.value, 'widget-data-path'),
-          'widget-twin-save', false,
-          'widget-data-path', jsonb_extract_path_text(a.value, 'widget-data-path')
-        ), 2
-        WHERE jsonb_typeof(a.value) = 'object'
-          AND a.value->>'widget' IN ('date', 'oan-next-due-date', 'oan-ethiopian-date-input')
-          AND COALESCE((a.value->>'widget-readonly')::boolean, false) = false
-        UNION ALL
-        SELECT pg_temp.oan_ethiopian_dates(a.value), 1
-        WHERE NOT (
-          jsonb_typeof(a.value) = 'object'
-          AND a.value->>'widget' IN ('date', 'oan-next-due-date', 'oan-ethiopian-date-input')
-          AND COALESCE((a.value->>'widget-readonly')::boolean, false) = false
+    FROM jsonb_array_elements(node) WITH ORDINALITY AS a(value, ord)
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE
+        WHEN jsonb_typeof(a.value) = 'object'
+         AND a.value->>'widget' IN ('date', 'oan-next-due-date', 'oan-ethiopian-date-input')
+         AND COALESCE((a.value->>'widget-readonly')::boolean, false) = false
+        THEN jsonb_build_array(
+          pg_temp.oan_ethiopian_dates(a.value),
+          jsonb_build_object(
+            'widget', 'oan-ethiopian-twin',
+            'widget-type', 'input',
+            'widget-label', 'Ethiopian date',
+            'widget-readonly', true,
+            'widget-required', false,
+            'widget-twin-save', false
+          )
+          || CASE WHEN a.value ? 'column-key' THEN jsonb_build_object(
+               'column-key', a.value->>'column-key' || '_ec',
+               'widget-gregorian-field', a.value->>'column-key',
+               'column-visible-in-table', false
+             ) ELSE jsonb_build_object(
+               'widget-id', COALESCE(a.value->>'widget-id', 'date') || '_ethiopian_twin',
+               'widget-data-path', jsonb_extract_path_text(a.value, 'widget-data-path'),
+               'widget-gregorian-field', jsonb_extract_path_text(a.value, 'widget-data-path')
+             ) END
+          || CASE WHEN a.value ? 'column-group'
+               THEN jsonb_build_object('column-group', a.value->'column-group') ELSE '{}'::jsonb END
+          || CASE WHEN jsonb_typeof(a.value #> '{widget-data-options,actions}') = 'array'
+               THEN (
+                 SELECT CASE WHEN count(*) > 0
+                   THEN jsonb_build_object('widget-data-options', jsonb_build_object('actions', jsonb_agg(action ORDER BY ord)))
+                   ELSE '{}'::jsonb END
+                 FROM jsonb_array_elements(a.value #> '{widget-data-options,actions}') WITH ORDINALITY AS actions(action, ord)
+                 WHERE action->>'action' = 'show'
+               ) ELSE '{}'::jsonb END
         )
-          AND COALESCE(a.value->>'widget', '') <> 'oan-ethiopian-twin'
-      ) AS child(item, subord)
-    ) AS expanded;
+        WHEN jsonb_typeof(a.value) = 'object' AND a.value->>'widget' = 'oan-ethiopian-twin'
+        THEN '[]'::jsonb
+        ELSE jsonb_build_array(pg_temp.oan_ethiopian_dates(a.value))
+      END
+    ) WITH ORDINALITY AS expanded(item, subord);
   ELSIF jsonb_typeof(node) = 'object' THEN
     SELECT COALESCE(jsonb_object_agg(key, pg_temp.oan_ethiopian_dates(value)), '{}'::jsonb)
       INTO result FROM jsonb_each(node);
