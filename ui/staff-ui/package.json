@@ -8,7 +8,8 @@
     "reset": "bash ./scripts/reset-app.sh",
     "dev": "bash ./scripts/materialize-staff-ui.sh && bash ./scripts/ensure-app-deps.sh && npm run dev --prefix .app",
     "build": "bash ./scripts/materialize-staff-ui.sh && bash ./scripts/ensure-app-deps.sh && npm run build --prefix .app",
-    "start": "bash ./scripts/materialize-staff-ui.sh && bash ./scripts/ensure-app-deps.sh && npm run start --prefix .app"
+    "start": "bash ./scripts/materialize-staff-ui.sh && bash ./scripts/ensure-app-deps.sh && npm run start --prefix .app",
+    "test:client": "bash ./scripts/test-client.sh"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

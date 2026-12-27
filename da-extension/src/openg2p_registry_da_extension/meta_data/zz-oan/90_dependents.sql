@@ -50,7 +50,7 @@ jsonb_build_object(
         'oan-marital-status-for', jsonb_build_object('REL_SPOUSE', jsonb_build_array('MARRIED')),
         'widget-data-source', jsonb_build_object('type','api','method','POST','params',jsonb_build_object('page_size',500,'attribute_id','DA_RELATIONSHIP'),'service','attributes','endpoint','values','labelKey','value_display','valueKey','value_id')),
       jsonb_build_object('widget','date','column-key','date_of_birth','widget-type','input','widget-label','Date Of Birth','widget-readonly',false,'widget-required',false,'widget-data-path','date_of_birth',
-        'widget-data-format', jsonb_build_object('calendar', 'ethiopic', 'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),
+        'widget-data-format', jsonb_build_object('calendar', 'gregory', 'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),
         'widget-data-options', jsonb_build_object('maxDate', 'today', 'maxDateMessage', 'Enter a date of birth that has passed.'))
     )))))))),
 'FALSE','FALSE','FALSE','FALSE' WHERE true
