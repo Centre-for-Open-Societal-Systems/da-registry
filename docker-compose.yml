@@ -605,6 +605,8 @@ services:
       # to the mail catcher (mailpit, http://localhost:8025) and nowhere else.
       DA_KEYCLOAK_USERS_ENABLED: ${DA_KEYCLOAK_USERS_ENABLED:-true}
       DA_KEYCLOAK_ROLES: ${DA_KEYCLOAK_ROLES:-}
+      STAFF_KEYCLOAK_USERS_ENABLED: ${STAFF_KEYCLOAK_USERS_ENABLED:-false}
+      STAFF_KEYCLOAK_ROLES: ${STAFF_KEYCLOAK_ROLES:-}
       DA_KEYCLOAK_RETRY_SECONDS: ${DA_KEYCLOAK_RETRY_SECONDS:-120}
       # Imports are approved through AWE (two-level) with the service token, so this
       # process needs the same AWE settings as the staff API.

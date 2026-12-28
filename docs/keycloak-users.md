@@ -9,6 +9,28 @@ it runs in the celery worker.
 It is **off by default**. Nothing changes in Keycloak until
 `DA_KEYCLOAK_USERS_ENABLED` is `true`.
 
+## The Staff register
+
+A person in the Staff register gets an account in the same way: when the
+record is approved and has its Staff ID, with the same invite mail, retries and
+table. Everything in this document holds for them, with these differences:
+
+- It has its own switch, `STAFF_KEYCLOAK_USERS_ENABLED`, off by default. The two
+  registers are switched on and off separately. Switching it on also creates
+  (and mails) an account for every active staff record that is already there.
+- The username is the Staff ID, for example `STAFF-1234567890`.
+- The roles come from `STAFF_KEYCLOAK_ROLES`, never from `DA_KEYCLOAK_ROLES`:
+  `EXECUTIVE_OFFICER` is a position of both registers and a different post in
+  each. Without the setting the account is created with no role from the
+  registry: the person can sign in, and an administrator gives the roles. Roles
+  are given once, when the account is created or linked; setting them later does
+  not reach the accounts already made.
+- The attribute `da_record_id` holds the staff record's own id. An application
+  that opens a DA record by it finds none for a staff member.
+- A person whose email is on the Keycloak account of an earlier DA record (a
+  development agent who became staff) is not given that account: the row fails
+  with `already belongs to another record`, for an administrator to settle.
+
 ## What the registry creates
 
 | Keycloak field | Value |
@@ -140,6 +162,8 @@ WHERE d.record_status <> 'ACTIVE' AND (NOT k.account_closed OR k.account_error I
 |---|---|
 | `DA_KEYCLOAK_USERS_ENABLED` | `true` to switch it on |
 | `DA_KEYCLOAK_ROLES` | JSON, position code → roles; `*` is every position. A role is `client-id:Role name` or a realm role: `{"*": ["da-services:User"], "SUPERVISOR": ["da-services:Supervisor"]}`. Write a name as Keycloak has it. A name that differs only in upper and lower case (`executive` for `Executive`) is still found, with a warning in the worker's log (`Keycloak has no role 'executive' ...; giving 'Executive'`) |
+| `STAFF_KEYCLOAK_USERS_ENABLED` | `true` to switch it on for the Staff register |
+| `STAFF_KEYCLOAK_ROLES` | The same as `DA_KEYCLOAK_ROLES`, for the designations of the Staff register: `{"*": ["oan-client:Grievance Officer"]}` |
 | `DA_KEYCLOAK_INVITE_EMAIL` | On unless `false`: Keycloak mails each new account a link to set its own password (see "The invite mail"). Needs the realm's email settings. |
 | `DA_KEYCLOAK_FOLLOW_STATUS` | On unless `false`: the account of a person who is made inactive is disabled, and enabled again when they are active again (see "A person who is made inactive") |
 | `DA_KEYCLOAK_INVITE_ACTIONS` | Default `UPDATE_PASSWORD`; comma separated Keycloak required actions, for example `UPDATE_PASSWORD,VERIFY_EMAIL` |

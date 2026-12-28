@@ -974,5 +974,77 @@ class RunFollowsTheStatusTests(unittest.TestCase):
         self.assertIn('ADD COLUMN IF NOT EXISTS "account_closed" BOOLEAN NOT NULL DEFAULT false', added[0])
 
 
+STAFF_RECORD = {**RECORD, "internal_record_id": "rec-s", "functional_record_id": "STAFF-1000000001",
+                "position": "EXECUTIVE_OFFICER", "register": "STAFF"}
+
+
+class StaffAccountTests(unittest.TestCase):
+    """A person in the Staff register gets an account the same way, by a switch and roles of its own."""
+
+    def test_each_register_has_its_own_switch_and_staff_is_off_until_switched_on(self):
+        for env, registers in (({}, []), ({"DA_KEYCLOAK_USERS_ENABLED": "true"}, ["DA"]),
+                               ({"STAFF_KEYCLOAK_USERS_ENABLED": "true"}, ["STAFF"]),
+                               ({"DA_KEYCLOAK_USERS_ENABLED": "true", "STAFF_KEYCLOAK_USERS_ENABLED": "TRUE"},
+                                ["DA", "STAFF"])):
+            with mock.patch.dict(os.environ, env, clear=True):
+                cfg = ku.settings()
+            self.assertEqual((cfg["registers"], cfg["enabled"]), (registers, bool(registers)), env)
+
+    def test_the_account_is_under_the_staff_id_with_the_records_name_and_email(self):
+        admin = Admin()
+        user_id, status = ku.ensure_user(admin, STAFF_RECORD, CFG)
+        user = admin.users[user_id]
+        self.assertEqual((status, user["username"], user["email"]),
+                         ("CREATED", "STAFF-1000000001", "almaz.kassa@example.org"))
+        self.assertEqual(user["attributes"], {"da_record_id": ["rec-s"]})
+        self.assertEqual(ku.invite_status_for(STAFF_RECORD, status, INVITE), "PENDING")
+
+    def test_a_staff_member_never_gets_the_roles_of_a_da_position_with_the_same_code(self):
+        # EXECUTIVE_OFFICER is a position of both registers, and another post in each.
+        env = {"DA_KEYCLOAK_ROLES": '{"*": ["c:Everyone"], "EXECUTIVE_OFFICER": ["c:Data Editor"]}'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            cfg = {**CFG, **{k: v for k, v in ku.settings().items() if k in ("roles", "staff_roles")}}
+        admin = Admin()
+        user_id, _ = ku.ensure_user(admin, STAFF_RECORD, cfg)
+        self.assertEqual(admin.roles, [(user_id, [])])
+
+    def test_staff_roles_come_from_their_own_setting_and_da_people_do_not_get_them(self):
+        with mock.patch.dict(os.environ, {"STAFF_KEYCLOAK_ROLES": '{"*": ["oan-client:Grievance Officer"]}'}, clear=True):
+            cfg = {**CFG, **{k: v for k, v in ku.settings().items() if k in ("roles", "staff_roles")}}
+        admin = Admin()
+        staff_id, _ = ku.ensure_user(admin, STAFF_RECORD, cfg)
+        da_id, _ = ku.ensure_user(admin, {**RECORD, "email": "other@example.org", "register": "DA"}, cfg)
+        self.assertEqual(admin.roles, [(staff_id, [("oan-client", "Grievance Officer")]), (da_id, [])])
+
+    def test_each_register_reads_its_own_table(self):
+        self.assertEqual(ku.REGISTER_TABLES, {"DA": "g2p_register_das", "STAFF": "g2p_register_staffs"})
+
+    def test_only_the_registers_that_are_on_are_read(self):
+        for statement in (ku.PENDING, ku.ACCOUNTS_TO_CLOSE, ku.ACCOUNTS_TO_OPEN):
+            self.assertIn('"public"."g2p_register_das"', statement)
+            self.assertIn('"public"."g2p_register_staffs"', statement)
+            self.assertIn("d.register = ANY(", statement)
+
+        class Params(RunConn):
+            asked = {}
+
+            def execute(self, statement, params=None):
+                if str(statement) in (ku.PENDING, ku.ACCOUNTS_TO_CLOSE, ku.ACCOUNTS_TO_OPEN):
+                    self.asked[str(statement)] = params["registers"]
+                return super().execute(statement, params)
+
+        conn = Params()
+        ku.sync_pending(Engine(conn), {**INVITE, "follow_status": True, "registers": ["STAFF"]}, admin=Admin())
+        self.assertEqual(list(conn.asked.values()), [["STAFF"]] * 3)
+
+    def test_a_run_creates_the_account_and_mails_the_link(self):
+        conn = RunConn([STAFF_RECORD], waiting=[{"internal_record_id": "rec-s", "keycloak_user_id": "kc-1",
+                                                "functional_record_id": "STAFF-1000000001"}])
+        realm = Realm()
+        counts = run(conn, realm)
+        self.assertEqual((counts["CREATED"], counts["INVITED"], realm.mailed), (1, 1, ["kc-1"]))
+        self.assertEqual(conn.records[0]["da_id"], "STAFF-1000000001")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
--- Date of birth is one date field on the same Ethiopian calendar picker as
--- every other date in the OAN registries (98_ethiopian_dates.sql sets the
+-- Date of birth is one Gregorian date field with an Ethiopian display twin,
+-- every other date in the registries (98_ethiopian_dates.sql sets the
 -- calendar), in place of the two number boxes for the month and year of birth.
 -- It is the platform's own birth_date column. The server fills birth_month_ec
 -- and birth_year_ec from it on save, so imports that carry only the month and
@@ -23,7 +23,7 @@ BEGIN
                  'widget-data-path', '6f1c2d8e-4a7b-4c3e-9d2f-8b5a1e7c3f90.birth_date',
                  'widget-required', false,
                  'widget-data-format', jsonb_build_object(
-                   'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),
+                   'calendar', 'gregory', 'dateFormat', 'DD/MM/YYYY', 'inputMethod', 'picker', 'dateConstraint', 'past-only'),
                  'widget-data-options', jsonb_build_object(
                    'minDate', '1927-09-12', 'maxDate', 'today',
                    'minDateMessage', 'Enter a date of birth in 1920 of the Ethiopian calendar or later.',

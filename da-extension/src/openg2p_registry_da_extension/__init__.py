@@ -26,7 +26,8 @@ if "openg2p_registry_celery_worker" in _sys.modules:
 
     # A Keycloak account for each person in the register (keycloak_users.py):
     # after the platform's task that gives a record its DA-ID, and again on a
-    # timer for what failed. Off unless DA_KEYCLOAK_USERS_ENABLED is "true".
+    # timer for what failed. Off unless DA_KEYCLOAK_USERS_ENABLED or
+    # STAFF_KEYCLOAK_USERS_ENABLED is "true".
     from celery.signals import task_postrun as _task_postrun
     from celery.signals import worker_ready as _worker_ready
 

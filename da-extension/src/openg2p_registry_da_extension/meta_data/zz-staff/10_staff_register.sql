@@ -878,7 +878,7 @@ $staff${
        "widget-required": false,
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.birth_date",
        "widget-data-format": {
-        "calendar": "ethiopic",
+        "calendar": "gregory",
         "dateFormat": "DD/MM/YYYY",
         "inputMethod": "picker",
         "dateConstraint": "past-only"
@@ -1086,7 +1086,7 @@ $staff${
        "widget-required": false,
        "widget-data-path": "7a2d3e9f-5b8c-4d4f-8e3a-9c6b2f8d4a10.joined_date",
        "widget-data-format": {
-        "calendar": "ethiopic",
+        "calendar": "gregory",
         "dateFormat": "DD/MM/YYYY",
         "inputMethod": "picker",
         "dateConstraint": "past-only"

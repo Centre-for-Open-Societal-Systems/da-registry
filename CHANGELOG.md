@@ -8,6 +8,11 @@ the git log and the pull requests.
 
 ### Added
 
+- Staff and DA staff-entered birth and joining dates use Gregorian pickers with read-only Ethiopian dates beside them.
+- A person in the Staff register can get a Keycloak account, as a person in the DA register does: created under the
+  Staff ID once the record is approved, with the mail to set a password (`keycloak_users.py`). It has its own switch,
+  `STAFF_KEYCLOAK_USERS_ENABLED`, off by default, and its own roles, `STAFF_KEYCLOAK_ROLES`; without roles set the
+  account has none. The DA accounts are as before. See "The Staff register" in `docs/keycloak-users.md`.
 - A development agent can be made **Inactive**, and Active again, without deleting the record. The record section
   at the top of a DA's page is now the platform's record header (name, DA-ID, status and the reason for it; the same
   header the Crop Sown register has). The header names no picture, so the staff UI hides its empty picture slot
@@ -99,6 +104,12 @@ the git log and the pull requests.
 
 ### Changed
 
+- The staff portal shows the ARTI logo and tab icon: openg2p-data is pinned to `7c216d4` (its PR #119; was
+  `ab99646`). The fallback images and the logo in the registry configuration seed use the ARTI alternate logo and
+  sunrise symbol.
+- The browser tab shows the square OAN icon of the openg2p-data theme: db-seed pins openg2p-data `ab99646` (its PR
+  #115; was `b0ab8ef`), and its theme sets the registry configuration's favicon in place of
+  `/images/common/oan_favicon.png`.
 - **Grandfather Name is required** on the DA form and in the DA import file
   (`meta_data/zz-oan/97g_grandfather_name_required.sql`). The staff API refuses a new submission, and a change that
   empties it, without it: a caller of the intake endpoints (DA Services included) must send `last_name`. A DA

@@ -151,9 +151,10 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(da, staff_sql)
 
     def test_the_da_file_runs_after_the_salutation_rule_and_before_the_dates(self):
-        names = sorted(p.name for p in DA_SQL.parent.glob("*.sql"))
-        self.assertLess(names.index("97d_salutation_and_gender.sql"), names.index(DA_SQL.name))
-        self.assertLess(names.index(DA_SQL.name), names.index("98_ethiopian_dates.sql"))
+        metadata = DA_SQL.parent.parent
+        names = sorted(p.relative_to(metadata).as_posix() for p in metadata.rglob("*.sql"))
+        self.assertLess(names.index("zz-oan/97d_salutation_and_gender.sql"), names.index(DA_SQL.relative_to(metadata).as_posix()))
+        self.assertLess(DA_SQL.relative_to(metadata).as_posix(), "zz-staff/98_ethiopian_dates.sql")
 
 
 class CodelistsTests(unittest.TestCase):

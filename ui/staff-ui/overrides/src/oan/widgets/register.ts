@@ -8,6 +8,7 @@ import { ReportsToWidget } from './ReportsToWidget';
 import { SubHeadingWidget } from './SubHeadingWidget';
 import { SelectByRightWidget } from './SelectByRightWidget';
 import { PROFILE_PHOTO_VARIANT, ProfilePhotoWidget } from './ProfilePhotoWidget';
+import { EthiopianTwinWidget } from './EthiopianTwinWidget';
 
 // The widget package uploads a section's photo, and sets the field named by
 // the widget's "image" path (record_image_document_id), only for widgets of
@@ -92,6 +93,9 @@ widgetRegistry.register({ widget: 'oan-sub-heading', component: SubHeadingWidget
 // Woreda; an administrator: none). Upstream's geo widget, unchanged, wherever
 // the widget carries no "oan-location-depth". See GeoByPositionWidget.
 widgetRegistry.register({ widget: 'geo-hierarchy', component: GeoByPositionWidget as never });
+
+// Read-only Ethiopian display beside Gregorian date inputs.
+widgetRegistry.register({ widget: 'oan-ethiopian-twin', component: EthiopianTwinWidget as never });
 
 // A date picker opened inside an "Add record" dialog: the dialog's field grid
 // scrolls (overflow: auto), so the calendar, which drops below its box, was cut

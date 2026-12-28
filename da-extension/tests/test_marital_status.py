@@ -14,8 +14,9 @@ class MetadataTests(unittest.TestCase):
         self.assertIn("'{widget-data-source,params,attribute_id}', '\"DA_MARITAL_STATUS\"'::jsonb", SQL)
 
     def test_it_runs_before_the_date_widgets_step_and_only_on_the_identity_section(self):
-        names = sorted(p.name for p in (SRC / "meta_data" / "zz-oan").glob("*.sql"))
-        self.assertLess(names.index("97_marital_status.sql"), names.index("98_ethiopian_dates.sql"))
+        metadata = SRC / "meta_data"
+        names = sorted(p.relative_to(metadata).as_posix() for p in metadata.rglob("*.sql"))
+        self.assertLess(names.index("zz-oan/97_marital_status.sql"), names.index("zz-staff/98_ethiopian_dates.sql"))
         self.assertIn('WHERE "section_id" = \'da_identity_section_01\'', SQL)
 
 

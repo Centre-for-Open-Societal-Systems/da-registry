@@ -340,6 +340,11 @@ When the version moves, re-check:
   temporary in-process workaround (IAM permission lookup across registries); the platform image is not modified. Drop each one once
   OpenG2P fixes it in the pinned platform image.
 
+## Registry development
+
+To add or change a register, table, section, widget or rule in `da-extension/`, read the
+[developer guide](docs/development/building-a-register.md).
+
 ## Branches, environments and promotion
 
 | Branch | Purpose | Deploys to |
