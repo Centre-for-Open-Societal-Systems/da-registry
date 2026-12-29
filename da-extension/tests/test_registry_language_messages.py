@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 LANGUAGE_SEED = (
-    Path(__file__).resolve().parents[1]
+    Path(__file__).resolve().parents[2]
     / "da-extension/src/openg2p_registry_da_extension"
     / "meta_data/registry-configurations/registry_languages.sql"
 )
