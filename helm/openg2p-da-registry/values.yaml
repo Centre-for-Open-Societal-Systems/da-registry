@@ -246,6 +246,8 @@ registry:
     enabled: false
     iamPublicUrl: https://staff-iam.development.oanstaging.com
     envVars:
+      # Milliseconds. Longer than the 1 hour the ingress keeps idle connections, so it never reuses a closed one.
+      KEEP_ALIVE_TIMEOUT: '3660000'
       COOKIE_DOMAIN: .development.oanstaging.com
       IAM_URL: https://staff-iam.development.oanstaging.com
       KEYCLOAK_LOGOUT_URL: https://keycloak.development.oanstaging.com/realms/staff/protocol/openid-connect/logout
