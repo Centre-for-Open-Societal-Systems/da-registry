@@ -65,6 +65,10 @@ jobs:
               return json.dumps(str(title), ensure_ascii=True)
 
 
+          def first_line(error):
+              return safe_title((str(error).splitlines() or [type(error).__name__])[0])
+
+
           def main():
               number = os.environ.get("PROMOTION_PR", "")
               if not re.fullmatch(r"[0-9]+", number, flags=re.ASCII):
@@ -151,8 +155,7 @@ jobs:
                       if attempt < 15:
                           time.sleep(2)
               except Exception as error:
-                  first_line = str(error).splitlines()[0]
-                  raise Refusal(f"The target branch has moved to the checked head, but only merge confirmation failed: {safe_title(first_line)}.")
+                  raise Refusal(f"The target branch has moved to the checked head, but only merge confirmation failed: {first_line(error)}.")
               raise Refusal(f"The target branch moved to the checked head, but GitHub did not show pull request #{number} as merged within 30 seconds.")
 
 
@@ -171,6 +174,6 @@ jobs:
               except Refusal as error:
                   sys.exit(finish(str(error), False))
               except RuntimeError as error:
-                  sys.exit(finish(f"Promotion stopped after GitHub said {safe_title(str(error).splitlines()[0])}.", False))
+                  sys.exit(finish(f"Promotion stopped after GitHub said {first_line(error)}.", False))
               except Exception as error:
                   sys.exit(finish(f"Promotion stopped with an unexpected {type(error).__name__} error.", False))
