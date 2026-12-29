@@ -46,7 +46,20 @@ while i < len(args):
     elif args[i] in ("--paginate", "--slurp"): i += 1
     elif args[i].startswith("repos/"): path = args[i]; i += 1
     else: i += 1
-if method == "PATCH":
+if "/actions/runs?" in path:
+    def run(ident, path, event, status="completed", conclusion="success"):
+        return {"id": ident, "path": path, "event": event, "status": status,
+                "conclusion": conclusion, "head_sha": SHA}
+    runs = [run(1, ".github/workflows/checks.yml@develop", "push")]
+    if scenario == "mixed_events": answer = [{"workflow_runs": [run(1, ".github/workflows/checks.yml@develop", "pull_request", conclusion="failure")]}, {"workflow_runs": [run(2, ".github/workflows/checks.yml@develop", "push")]}]
+    if scenario == "old_red_new_green": runs = [run(1, ".github/workflows/checks.yml@develop", "push", conclusion="failure"), run(2, ".github/workflows/checks.yml@develop", "push")]
+    if scenario == "startup_failure": runs = [run(3, ".github/workflows/checks.yml@develop", "push", conclusion="startup_failure")]
+    if scenario == "in_progress": runs = [run(4, ".github/workflows/checks.yml@develop", "push", status="in_progress", conclusion=None)]
+    if scenario == "only_self": runs = [run(5, ".github/workflows/promote.yml@promote-workflow", "workflow_dispatch", conclusion="failure")]
+    if scenario == "old_red_self": runs = [run(1, ".github/workflows/promote.yml@promote-workflow", "workflow_dispatch", conclusion="failure"), run(2, ".github/workflows/checks.yml@develop", "push")]
+    if scenario == "none": runs = []
+    if scenario != "mixed_events": answer = [{"total_count": len(runs), "workflow_runs": runs}]
+elif method == "PATCH":
     assert args[args.index("--input") + 1] == "-", "gh sends the body only with --input"
     state["patches"] += 1
     if scenario == "workflow_refused":
@@ -58,6 +71,9 @@ if method == "PATCH":
         print("branch protection says no\n::error::injected", file=sys.stderr)
         raise SystemExit(1)
     answer = {}
+elif "/pulls/" in path and scenario == "first_pr_error":
+    print("Not Found\n::error::unsafe", file=sys.stderr)
+    raise SystemExit(1)
 elif "/pulls/" in path and "/files" in path:
     answer = real_files if scenario == "real_shapes" else [[{"filename": ".github/workflows/checks.yml", "status": "modified"}] if scenario == "workflow_refused" else []]
 elif "/pulls/" in path:
@@ -69,6 +85,9 @@ elif "/pulls/" in path:
     if scenario == "fork": pr["head"]["repo"]["full_name"] = "someone/registry"
     if scenario == "wrong_pair": pr["base"]["ref"] = "main"
     if scenario == "head_moved" and state["pr_reads"] == 2: pr["head"]["sha"] = OTHER_SHA
+    if scenario == "confirmation_error" and state["patches"] and state["pr_reads"] >= 3:
+        print("Confirmation unavailable\n::error::unsafe", file=sys.stderr)
+        raise SystemExit(1)
     if state["patches"] and state["pr_reads"] >= 3: pr["merged"] = True
     answer = [] if scenario == "unexpected" else pr
 elif "/check-runs?" in path:
@@ -76,15 +95,16 @@ elif "/check-runs?" in path:
     if scenario == "real_shapes":
         checks = real_checks[0]["check_runs"]
         checks = [{**run, "conclusion": "success"} for run in checks]
-    elif scenario != "none":
+    elif scenario not in ("none", "only_self", "startup_failure"):
         checks = [{"id": 1, "name": "unit", "conclusion": "success", "app": {"slug": "github-actions"}}]
+    if scenario == "mixed_events": checks = [{"id": 1, "name": "unit", "conclusion": "failure", "app": {"slug": "github-actions"}}, {"id": 2, "name": "unit", "conclusion": "success", "app": {"slug": "github-actions"}}]
     if scenario in ("red", "other_red"):
-        checks.append({"id": 2, "name": "unit" if scenario == "red" else "other", "conclusion": "failure", "app": {"slug": "github-actions"}})
-    if scenario == "pending": checks.append({"id": 3, "name": "build", "conclusion": None, "status": "in_progress", "app": {"slug": "github-actions"}})
+        checks.append({"id": 2, "name": "unit" if scenario == "red" else "other", "conclusion": "failure", "app": {"slug": "other-app"}})
+    if scenario == "pending": checks.append({"id": 3, "name": "build", "conclusion": None, "status": "in_progress", "app": {"slug": "other-app"}})
     if scenario in ("good", "old_red", "workflow_refused", "head_moved", "patch_refused"):
         checks.append({"id": 4, "name": "promote-branch (manual button)", "conclusion": "failure", "app": {"slug": "github-actions"}})
-    if scenario == "cancelled": checks.append({"id": 8, "name": "cancelled job", "conclusion": "cancelled", "status": "completed", "app": {"slug": "github-actions"}})
-    if scenario == "none": checks.append({"id": 5, "name": "promote-branch (manual button)", "conclusion": "failure", "app": {"slug": "github-actions"}})
+    if scenario == "cancelled": checks.append({"id": 8, "name": "cancelled job", "conclusion": "cancelled", "status": "completed", "app": {"slug": "other-app"}})
+    if scenario in ("none", "only_self"): checks.append({"id": 5, "name": "promote-branch (manual button)", "conclusion": "failure", "app": {"slug": "github-actions"}})
     if scenario == "other_red": checks.append({"id": 6, "name": "other", "conclusion": "failure", "app": {"slug": "github-actions"}})
     if scenario == "other_app_red": checks.append({"id": 8, "name": "promote-branch (manual button)", "conclusion": "failure", "app": {"slug": "other-app"}})
     if scenario == "old_red": checks.append({"id": 7, "name": "unit", "conclusion": "success", "app": {"slug": "github-actions"}})
@@ -92,7 +112,7 @@ elif "/check-runs?" in path:
     elif scenario == "neutral_skipped": answer = [{"check_runs": [{"id": 1, "name": "lint", "conclusion": "neutral"}, {"id": 2, "name": "tests", "conclusion": "skipped"}]}]
     else: answer = [{"total_count": len(checks), "check_runs": checks}]
 elif "/statuses?" in path:
-    statuses = [] if scenario == "none" else [{"id": 10, "context": "commit status", "state": "success"}]
+    statuses = [] if scenario in ("none", "only_self", "startup_failure") else [{"id": 10, "context": "commit status", "state": "success"}]
     if scenario == "status_red": statuses = [{"id": 11, "context": "commit status", "state": "failure"}]
     if scenario == "status_pending": statuses = [{"id": 11, "context": "commit status", "state": "pending"}]
     if scenario == "status_old_red": statuses = [{"id": 9, "context": "commit status", "state": "failure"}, {"id": 10, "context": "commit status", "state": "success"}]
@@ -113,18 +133,18 @@ with open(os.environ["FAKE_STATE_FILE"], "w", encoding="utf-8") as output: json.
 
 
 class PromoteTests(unittest.TestCase):
-    def run_promotion(self, scenario, number="42"):
+    def run_promotion(self, scenario, number="42", code=CODE):
         with tempfile.TemporaryDirectory() as temp:
             fake, state_path, summary = (Path(temp) / name for name in ("fake.py", "state.json", "summary.md"))
             fake.write_text(FAKE_GH, encoding="utf-8")
             state_path.write_text(json.dumps({"patches": 0, "pr_reads": 0}), encoding="utf-8")
             env = dict(os.environ, PROMOTION_PR=number, PROMOTION_PAIRS="develop:staging staging:main",
-                       PROMOTION_JOB_NAME="promote-branch (manual button)", GITHUB_REPOSITORY=REPO,
+                       GITHUB_REPOSITORY=REPO,
                        GITHUB_STEP_SUMMARY=str(summary), GH_COMMAND=json.dumps([sys.executable, str(fake)]),
                        FAKE_SCENARIO=scenario, FAKE_STATE_FILE=str(state_path),
                        REAL_CHECKS=json.dumps(REAL_CHECKS), REAL_STATUSES=json.dumps(REAL_STATUSES),
                        REAL_FILES=json.dumps(REAL_FILES), REAL_COMPARE=json.dumps(REAL_COMPARE))
-            result = subprocess.run([sys.executable, "-c", CODE], env=env, text=True,
+            result = subprocess.run([sys.executable, "-c", code], env=env, text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
             state = json.loads(state_path.read_text(encoding="utf-8"))
             return result, state, summary.read_text(encoding="utf-8")
@@ -147,11 +167,11 @@ class PromoteTests(unittest.TestCase):
             self.assert_refused(scenario, phrase)
 
     def test_red_pending_cancelled_and_other_red_checks_are_named(self):
-        for scenario, phrase in (("red", '"unit" is "failure"'), ("pending", '"build" is "in_progress"'),
-                                 ("cancelled", '"cancelled job" is "cancelled"'),
-                                 ("other_red", '"other" is "failure"'),
-                                 ("multi_page_red", '"unit" is "failure"'),
-                                 ("other_app_red", '"promote-branch (manual button)" is "failure"')):
+        for scenario, phrase in (("red", '"other-app" "unit" is "failure"'), ("pending", '"other-app" "build" is "in_progress"'),
+                                 ("cancelled", '"other-app" "cancelled job" is "cancelled"'),
+                                 ("other_red", '"other-app" "other" is "failure"'),
+                                 ("multi_page_red", '"no app" "unit" is "failure"'),
+                                 ("other_app_red", '"other-app" "promote-branch (manual button)" is "failure"')):
             self.assert_refused(scenario, phrase)
 
     def test_neutral_and_skipped_checks_are_green(self):
@@ -165,6 +185,40 @@ class PromoteTests(unittest.TestCase):
     def test_old_red_run_of_this_workflow_is_ignored(self):
         result, state, _ = self.run_promotion("old_red")
         self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(state["patches"], 1)
+
+    def test_workflow_runs_by_event_and_latest_per_event(self):
+        self.assert_refused("mixed_events", '"pull_request" is "failure"')
+        result, state, _ = self.run_promotion("old_red_new_green")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(state["patches"], 1)
+
+    def test_startup_failure_and_running_workflow_runs_are_refused(self):
+        self.assert_refused("startup_failure", '"startup_failure"')
+        self.assert_refused("in_progress", '"in_progress"')
+
+    def test_only_promotion_runs_means_no_checks(self):
+        self.assert_refused("only_self", "has no checks or commit statuses")
+
+    def test_old_red_promotion_run_is_ignored(self):
+        result, state, _ = self.run_promotion("old_red_self")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(state["patches"], 1)
+
+    def test_red_check_from_other_app_is_refused(self):
+        self.assert_refused("other_app_red", '"other-app" "promote-branch (manual button)" is "failure"')
+
+    def test_gh_errors_show_first_line_and_post_patch_confirmation_says_moved(self):
+        result, _, summary = self.run_promotion("first_pr_error")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('"Not Found"', result.stdout)
+        self.assertNotIn("\n::error::", result.stdout)
+        self.assertEqual(result.stdout.strip(), summary.strip())
+        result, state, summary = self.run_promotion("confirmation_error")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has moved to the checked head, but only merge confirmation failed", result.stdout)
+        self.assertIn('"Confirmation unavailable"', result.stdout)
+        self.assertEqual(result.stdout.strip(), summary.strip())
         self.assertEqual(state["patches"], 1)
 
     def test_failed_and_pending_commit_statuses_are_named(self):
