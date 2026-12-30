@@ -52,6 +52,18 @@ def validate(records, target=None, stored=None, deleted=frozenset()):
     return read
 
 
+class BirthDateTests(unittest.TestCase):
+    def test_a_dependent_has_the_birth_date_limits_and_messages_of_the_agent(self):
+        agent = (ROOT / "da-extension/src/openg2p_registry_da_extension/meta_data/zz-oan/50_birth_date_picker.sql").read_text()
+
+        def limits(sql):
+            return {key: re.findall(rf"'{key}', '([^']+)'", sql)
+                    for key in ("minDate", "minDateMessage", "maxDate", "maxDateMessage")}
+
+        self.assertEqual(limits(METADATA), limits(agent))
+        self.assertEqual(limits(METADATA)["minDate"], ["1927-09-12"])
+
+
 class OnceCodesTests(unittest.TestCase):
     def test_the_codes_come_from_the_relationship_column(self):
         self.assertEqual(dep.once_codes(SECTIONS), ONCE)
