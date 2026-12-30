@@ -8,6 +8,8 @@ the git log and the pull requests.
 
 ### Added
 
+- When staff change a date of birth in the DA or Staff register, the stored month and year of birth (Ethiopian calendar)
+  change with it. A corrected date kept the old month and year before (`meta_data/zz-staff/99_birth_month_year_follow_date.sql`).
 - A person whose import gave only the month and year of birth shows both, in the Ethiopian calendar, in the DA and Staff
   registers. They are read-only, no day is filled in, and they are hidden once there is a full date of birth
   (`meta_data/zz-staff/40_birth_month_and_year.sql`).

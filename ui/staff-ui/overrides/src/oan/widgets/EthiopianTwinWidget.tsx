@@ -17,6 +17,11 @@ import {
  * A read-only Ethiopian calendar value beside a Gregorian date. It follows the
  * field named by "widget-gregorian-field" and uses the same conversion and text
  * format as the Crop server's Ethiopian date helpers.
+ *
+ * "oan-parts-path": {"month": path, "year": path} names two stored numbers that
+ * describe the same date. When staff change the date, they follow it, so that a
+ * change request carries all three. Without a date they go back to what the
+ * record had: a month and year known from an import are not lost.
  */
 export function EthiopianTwinWidget({ config }: { config: Record<string, any> }) {
     const dispatch = useDispatch();
@@ -72,6 +77,21 @@ export function EthiopianTwinWidget({ config }: { config: Record<string, any> })
         if (!saveTwin || stored === twin) return;
         dispatch(path ? setValues(setValueByPath({}, path, twin) as never) : setValue({ widgetId, value: twin }));
     }, [config, date, dispatch, path, sourceWidgetId, staffChange, stored, twin, values, widgetId]);
+
+    const parts = config['oan-parts-path'] as { month: string; year: string } | undefined;
+    const partsBefore = useRef<{ widgetId: string; month: unknown; year: unknown } | null>(null);
+    useEffect(() => {
+        if (!parts) return;
+        const month = getValueByPath(values, parts.month);
+        const year = getValueByPath(values, parts.year);
+        if (!changedInSession.current) {
+            partsBefore.current = { widgetId, month, year };
+            return;
+        }
+        const [ecYear, ecMonth] = twin ? twin.split('-').map(Number) : [partsBefore.current?.year, partsBefore.current?.month];
+        if (month === ecMonth && year === ecYear) return;
+        dispatch(setValues(setValueByPath(setValueByPath({}, parts.month, ecMonth ?? null), parts.year, ecYear ?? null) as never));
+    }, [dispatch, parts, staffChange, twin, values, widgetId]);
 
     const labelKey = String(config['widget-label'] ?? '');
     const label = (labelKey && t?.(labelKey)) || labelKey;

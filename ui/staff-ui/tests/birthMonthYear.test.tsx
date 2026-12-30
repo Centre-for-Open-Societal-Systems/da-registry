@@ -72,4 +72,48 @@ describe.each(['da_identity_section_01', 'staff_identity_section_01'])('month an
         await waitFor(() => expect(saved).toHaveLength(1));
         expect(saved[0].records[0].birth_date).toBe('1988-01-05');
     });
+
+    const save = (form: () => HTMLElement) =>
+        fireEvent.click([...form().querySelectorAll('button')].find((button) => /^save$/i.test(button.textContent ?? ''))!);
+    const sent = (saved: any[]) => (({ birth_date, birth_month_ec, birth_year_ec }) => [birth_date, birth_month_ec, birth_year_ec])(saved[0].records[0]);
+
+    it.each([
+        ['a known month and year', { birth_date: null, birth_month_ec: 4, birth_year_ec: 1980 }, '1990-05-15', [9, 1982]],
+        ['a corrected date', { birth_date: '1990-05-15', birth_month_ec: 9, birth_year_ec: 1982 }, '1988-01-05', [4, 1980]],
+        ['a date in the 13th month', { birth_date: '1990-05-15', birth_month_ec: 9, birth_year_ec: 1982 }, '1991-09-08', [13, 1983]],
+        ['a person without either', {}, '1988-01-05', [4, 1980]],
+    ])('a save sends the month and year of the new date: %s', async (_name, birth, date, expected) => {
+        const { container, saved } = open(person(birth));
+        const form = await edit(container);
+        typeDate(form().querySelector(DATE_BOX) as HTMLInputElement, date);
+        await waitFor(() => expect(line(form(), 'known_birth_year')).toBeNull());
+        await new Promise((done) => setTimeout(done, 50));
+        save(form);
+        await waitFor(() => expect(saved).toHaveLength(1));
+        expect(sent(saved)).toEqual([date, ...expected]);
+    });
+
+    it('keeps the known month and year when a typed date is removed again', async () => {
+        const { container, saved } = open(person({ birth_date: null, birth_month_ec: 4, birth_year_ec: 1980 }));
+        const form = await edit(container);
+        typeDate(form().querySelector(DATE_BOX) as HTMLInputElement, '1990-05-15');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).toBeNull());
+        typeDate(form().querySelector(DATE_BOX) as HTMLInputElement, '');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).not.toBeNull());
+        await new Promise((done) => setTimeout(done, 50));
+        fireEvent.change([...form().querySelectorAll('input')].find((input) => input.value === 'Aster')!, { target: { value: 'Almaz' } });
+        save(form);
+        await waitFor(() => expect(saved).toHaveLength(1));
+        expect(sent(saved).slice(1)).toEqual([4, 1980]);
+        expect(sent(saved)[0] ?? null).toBeNull();
+    });
+
+    it('leaves the month and year alone when the date is not touched', async () => {
+        const { container, saved } = open(person({ birth_date: '1988-01-05', birth_month_ec: 9, birth_year_ec: 1982 }));
+        const form = await edit(container);
+        fireEvent.change([...form().querySelectorAll('input')].find((input) => input.value === 'Aster')!, { target: { value: 'Almaz' } });
+        save(form);
+        await waitFor(() => expect(saved).toHaveLength(1));
+        expect(sent(saved)).toEqual(['1988-01-05', 9, 1982]);
+    });
 });
