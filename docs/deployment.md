@@ -52,14 +52,16 @@ from the same tree: the same image digests under an rc version, deployed with oa
 and the staging values. If develop never built the tree, the build fails, so staging only runs what New Dev ran
 first. `LOAD_SAMPLE_DATA` (off by default) loads the sample records.
 
-### Promote a pull request
+### Promote button
 
-Run **Promote branch** from Actions with the pull request number. It accepts only an open, non-draft, same-repository
-`develop` → `staging` or `staging` → `main` pull request, checks the latest run of every workflow and event on the head commit, and moves the
-target branch directly to that commit. The checks shown are those of the same commit that the button promotes. A
-branch moved with the button starts no push workflow, so push-triggered checks or delivery jobs do not run from that
-move; promote only after the required build and deployment inputs are ready. A promotion that GitHub refuses because
-it changes a workflow file has to be pushed by hand.
+In Actions, run **Promote branch** and pick `develop to staging` or `staging to main`. It moves the target branch to the
+newest commit of the source branch, without a pull request or a merge commit. It never forces.
+
+- It refuses when a check of that commit is missing, running or red, and names it.
+- It refuses when the target branch has commits that the source branch lacks, and lists them. Merge the target branch
+  back into the source branch first, with a merge commit.
+- With nothing to promote it says so and ends green.
+- The move starts no GitHub workflow that runs on a push. The checks of the commit are the ones it already has.
 
 ### Production
 
