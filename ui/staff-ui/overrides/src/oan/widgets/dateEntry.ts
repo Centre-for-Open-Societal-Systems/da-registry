@@ -1,11 +1,27 @@
 import { setError } from '@openg2p/registry-widgets';
 
-type Store = { dispatch: (action: unknown) => unknown };
+type Store = { dispatch: (action: unknown) => unknown; getState: () => { widget: { errors?: Record<string, string[]> } } };
+const guarded = new WeakSet<object>();
 const roots = new Map<Element, { store: Store; message: string }>();
 const pending = new WeakSet<HTMLInputElement>();
 let installed = false;
 
+/** The package sets the same range error again on every redraw, without end: skip an error the field already has. */
+function skipRepeatedErrors(store: Store): void {
+    if (guarded.has(store)) return;
+    guarded.add(store);
+    const original = store.dispatch.bind(store);
+    store.dispatch = (action: unknown) => {
+        const { type, payload } = (action ?? {}) as { type?: unknown; payload?: { widgetId?: string; errors?: unknown } };
+        const next = payload?.errors;
+        const present = type === 'widget/setError' && payload?.widgetId ? store.getState().widget.errors?.[payload.widgetId] : undefined;
+        if (present && Array.isArray(next) && present.length === next.length && present.every((text, index) => text === next[index])) return action;
+        return original(action);
+    };
+}
+
 export function installDateEntry(store: Store, message: string, root?: Element): void {
+    skipRepeatedErrors(store);
     if (root) {
         roots.set(root, { store, message });
         root.setAttribute('data-oan-date-store', '');

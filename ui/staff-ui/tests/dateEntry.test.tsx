@@ -7,12 +7,12 @@ import { installDateEntry } from '../overrides/src/oan/widgets/dateEntry';
 const ROOT = 'da-date-test';
 let root: Root | undefined;
 let host: HTMLElement | undefined;
-function config() { return { widget: 'date', 'widget-id': 'service_date', 'widget-label': 'Date', 'widget-data-path': `${ROOT}.service_date`, 'widget-type': 'input', 'widget-data-format': { calendar: 'gregory', inputMethod: 'picker', dateFormat: 'YYYY-MM-DD' } }; }
-async function mount(store: WidgetStore) {
+function config(options?: Record<string, unknown>) { return { ...(options ? { 'widget-data-options': options } : {}), widget: 'date', 'widget-id': 'service_date', 'widget-label': 'Date', 'widget-data-path': `${ROOT}.service_date`, 'widget-type': 'input', 'widget-data-format': { calendar: 'gregory', inputMethod: 'picker', dateFormat: 'YYYY-MM-DD' } }; }
+async function mount(store: WidgetStore, options?: Record<string, unknown>) {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   installDateEntry(store, 'Enter the full date', host);
   const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
-  await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config() })))));
+  await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config(options) })))));
   return host.querySelector<HTMLInputElement>('input[type="date"]')!;
 }
 function report(input: HTMLInputElement, value: string, badInput = false) {
@@ -80,6 +80,19 @@ describe('DA date entry', () => {
     expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
     await act(async () => button.click()); expect(clicks).toBe(0);
     await act(async () => button.click()); expect(clicks).toBe(1);
+  });
+  it.each(['typed', 'stored'])('shows one message for a %s future date in a past-only field and does not redraw without end', async (way) => {
+    const store = createWidgetStore();
+    let updates = 0; store.subscribe(() => updates++);
+    if (way === 'stored') act(() => store.dispatch(setValues({ [ROOT]: { service_date: '2999-01-01' } } as never)));
+    const input = await mount(store, { maxDate: 'today', maxDateMessage: 'Enter a date that has passed.' });
+    if (way === 'typed') await act(async () => report(input, '2999-01-01'));
+    await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
+    expect(store.getState().widget.errors.service_date).toEqual(['Enter a date that has passed.']);
+    expect(updates).toBeLessThan(10);
+    await act(async () => report(input, '2020-01-01'));
+    expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
+    expect(saved(store)).toBe('2020-01-01');
   });
   it('routes the unfinished-date message to the provider that owns the input', async () => {
     const firstStore = createWidgetStore(); const secondStore = createWidgetStore();
