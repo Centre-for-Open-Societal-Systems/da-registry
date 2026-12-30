@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DialogTableWidget, WidgetProvider, createWidgetStore, setError, setValues, widgetRegistry, type WidgetStore } from '@openg2p/registry-widgets';
 import { createRoot, type Root } from 'react-dom/client';
 import { installDateEntry } from '../overrides/src/oan/widgets/dateEntry';
+import '../overrides/src/oan/widgets/dateWithLimits';
 
 const ROOT = 'da-date-test';
 let root: Root | undefined;
@@ -230,7 +231,13 @@ describe('DA date entry', () => {
     await act(async () => report(input, '1985-10-05'));
     await act(async () => button.click()); expect(clicks).toBe(1);
   });
-  it('holds the save of a real row window while its date is outside the limits', async () => {
+  it.each([
+    ['2999-01-01', 'Date must be in the past'],
+    ['1927-09-11', 'Enter a date of birth in 1920 of the Ethiopian calendar or later.'],
+    ['1700-01-01', 'Enter a date of birth in 1920 of the Ethiopian calendar or later.'],
+  ])('holds the save of a real row window while its date is outside the limits (%s)', async (outside, message) => {
+    const now = new Date(); const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const right = outside < '1928' ? '1927-09-12' : today; // the first and the last allowed day
     const store = createWidgetStore();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     installDateEntry(store, 'Enter the full date', host);
@@ -242,22 +249,25 @@ describe('DA date entry', () => {
     const dialog = document.querySelector('.dialog-table-modal') as HTMLElement;
     const input = dialog.querySelector('input[type="date"]') as HTMLInputElement;
     const save = dialog.querySelector('.mt-6 button:last-child') as HTMLButtonElement;
-    await act(async () => report(input, '2999-01-01'));
+    await act(async () => report(input, outside));
     await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
     for (let press = 0; press < 2; press++) await act(async () => save.click());
     expect(document.querySelector('.dialog-table-modal')).not.toBeNull();
-    expect(dialog.querySelector('.owt-field-error')?.textContent).toContain('Date must be in the past');
-    await act(async () => report(input, '2015-01-01'));
+    expect(dialog.querySelector('.owt-field-error')?.textContent).toContain(message);
+    await act(async () => report(input, right));
     await act(async () => save.click());
     expect(document.querySelector('.dialog-table-modal')).toBeNull();
   });
-  it('holds the save of a row that was only opened with a stored date outside the limits', async () => {
+  it.each([
+    ['2999-01-01', 'Date must be in the past'],
+    ['1700-01-01', 'Enter a date of birth in 1920 of the Ethiopian calendar or later.'],
+  ])('holds the save of a row that was only opened with a stored date outside the limits (%s)', async (outside, message) => {
     const store = createWidgetStore();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     installDateEntry(store, 'Enter the full date', host);
     const { widgets: [table] } = JSON.parse(readFileSync('../tests/fixtures/da_dependent_section_06.json', 'utf8')).section.panels[0].panels[0];
     const columns = table['widget-data-columns'].filter((column: { 'column-key': string }) => column['column-key'] === 'date_of_birth');
-    act(() => store.dispatch(setValues({ [ROOT]: { rows: [{ date_of_birth: '2999-01-01' }] } } as never)));
+    act(() => store.dispatch(setValues({ [ROOT]: { rows: [{ date_of_birth: outside }] } } as never)));
     await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement(DialogTableWidget as never, { config: { ...table, 'widget-data-path': `${ROOT}.rows`, 'widget-data-columns': columns } }))));
     const edit = Array.from(host.querySelectorAll('button')).find((button) => /edit/i.test(`${button.textContent} ${button.title} ${button.getAttribute('aria-label')}`))!;
     await act(async () => edit.click());
@@ -265,7 +275,7 @@ describe('DA date entry', () => {
     const save = dialog.querySelector('.mt-6 button:last-child') as HTMLButtonElement;
     await act(async () => save.click());
     expect(document.querySelector('.dialog-table-modal')).not.toBeNull();
-    expect(dialog.querySelector('.owt-field-error')?.textContent).toContain('Date must be in the past');
+    expect(dialog.querySelector('.owt-field-error')?.textContent).toContain(message);
   });
   it('lets the save through when only an old message is left on a date that is right', async () => {
     const store = createWidgetStore();

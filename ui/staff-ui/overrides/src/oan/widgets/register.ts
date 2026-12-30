@@ -9,6 +9,7 @@ import { SubHeadingWidget } from './SubHeadingWidget';
 import { SelectByRightWidget } from './SelectByRightWidget';
 import { PROFILE_PHOTO_VARIANT, ProfilePhotoWidget } from './ProfilePhotoWidget';
 import { EthiopianTwinWidget } from './EthiopianTwinWidget';
+import './dateWithLimits';
 
 // The widget package uploads a section's photo, and sets the field named by
 // the widget's "image" path (record_image_document_id), only for widgets of
