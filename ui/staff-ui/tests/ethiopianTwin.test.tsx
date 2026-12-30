@@ -156,7 +156,7 @@ it('Staff SectionRenderer shows the Ethiopian twin for its Gregorian birth date'
 
 it('shows the unfinished-date message for a date in the real edit portal', async () => {
     const rendered = renderSections([IDENTITY], record('1990-01-02', 4, 1986));
-    installDateEntry(rendered.store, 'Enter the full date', rendered.view.container);
+    installDateEntry(rendered.store, { message: 'Enter the full date' }, rendered.view.container);
     openSection(rendered.view.container, formId(IDENTITY));
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))).not.toBeNull());
     const edit = editableSection(rendered.view.container, formId(IDENTITY))!;

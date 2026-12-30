@@ -1,184 +1,162 @@
 import { setError } from '@openg2p/registry-widgets';
 
+/**
+ * Typing in the browser's date box, for every form, row window and edit window.
+ *
+ * The browser reports a date after each key. While a year is typed it reports 0001, 0019, 0198; while a part is
+ * missing it reports nothing. The package takes the first as 1901, 1919 and draws the box anew, which throws away
+ * what is typed. The rule here:
+ *   1. While someone types, the page hears only of whole dates, and the message under the box does not change.
+ *      A redraw in the middle of a key would put the old date back into the box.
+ *   2. When the box is left, or Save is clicked, it is settled once. A whole or empty date stays and the message
+ *      goes. An unfinished one gives way to what was there before the typing, with a message, and Save waits once.
+ */
+type Action = { type?: unknown; payload?: { widgetId?: unknown; errors?: unknown } };
 type DateStore = { dispatch: (action: unknown) => unknown; getState: () => { widget: { errors?: Record<string, string[]> } } };
-const guarded = new WeakSet<object>();
+type Options = { message: string; translateAction?: (action: unknown) => unknown };
 type Entry = { store: DateStore; message: string };
+/** The message of one field. `seen`: a save waited for it. `done`: it goes when the mouse button is up. */
+type Hold = { input: HTMLInputElement; seen: boolean; done: boolean; latest?: unknown };
+
 const roots = new Map<Element, Entry>();
-let installed = false;
+const holds = new WeakMap<object, Map<string, Hold>>();
+/** The date the page held before the typing began. */
+const typedOver = new WeakMap<HTMLInputElement, string>();
+let listening = false;
+let speaking = false;
+let mouseDown = false;
 
-/** The package sets the same range error again on every redraw, without end: skip an error the field already has. */
-function skipRepeatedErrors(store: DateStore): void {
-    if (guarded.has(store)) return;
-    guarded.add(store);
-    const original = store.dispatch.bind(store);
-    store.dispatch = (action: unknown) => {
-        if (keepsMessage(store, action)) return action;
-        const { type, payload } = (action ?? {}) as { type?: unknown; payload?: { widgetId?: string; errors?: unknown } };
-        const next = payload?.errors;
-        const present = type === 'widget/setError' && payload?.widgetId ? store.getState().widget.errors?.[payload.widgetId] : undefined;
-        if (present && Array.isArray(next) && present.length === next.length && present.every((text, index) => text === next[index])) return action;
-        return original(action);
-    };
-}
-
-export function installDateEntry(store: DateStore, message: string, root?: Element): void {
-    skipRepeatedErrors(store);
+export function installDateEntry(store: DateStore, options: Options, root?: Element): void {
     if (root) {
-        roots.set(root, { store, message });
+        roots.set(root, { store, message: options.message });
         root.setAttribute('data-oan-date-store', '');
     }
-    if (installed || typeof document === 'undefined') return;
-    installed = true;
-    document.addEventListener('input', holdUnfinished, true);
-    document.addEventListener('change', holdUnfinished, true);
-    document.addEventListener('focusout', leaveDate, true);
-    document.addEventListener('mousedown', () => { mouseDown = true; }, true);
-    for (const up of UP) document.addEventListener(up, () => { mouseDown = false; }, true);
-    document.addEventListener('click', save, true);
-}
-
-function entryFor(node: Element | null): Entry | undefined {
-    for (const root of roots.keys()) if (!root.isConnected) roots.delete(root);
-    const localRoot = node?.closest('[data-oan-date-store]');
-    const local = localRoot ? roots.get(localRoot) : undefined;
-    if (local) return local;
-    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
-        const id = (ancestor as HTMLElement).dataset?.widgetId;
-        if (!id) continue;
-        const matches = Array.from(roots.entries()).filter(([root]) =>
-            Array.from(root.querySelectorAll<HTMLElement>('[data-widget-id]')).some((field) => field.dataset.widgetId === id));
-        if (matches.length === 1) return matches[0][1];
+    if (!holds.has(store)) {
+        holds.set(store, new Map());
+        const original = store.dispatch.bind(store);
+        store.dispatch = (raw: unknown) => {
+            const action = (options.translateAction?.(raw) ?? raw) as Action;
+            const id = action?.payload?.widgetId;
+            if (action?.type !== 'widget/setError' || typeof id !== 'string') return original(action);
+            const hold = speaking ? undefined : heldField(store, id);
+            if (hold) {
+                hold.latest = action;
+                return action;
+            }
+            // The package sets the same range error again on every redraw, without end.
+            const next = action.payload?.errors;
+            const present = store.getState().widget.errors?.[id];
+            if (present && Array.isArray(next) && present.length === next.length && present.every((text, index) => text === next[index])) return action;
+            return original(action);
+        };
     }
-    const connected = Array.from(roots.entries());
-    return connected.length === 1 ? connected[0][1] : undefined;
-}
-// A box that is left with an unfinished date gets back the date from before it was entered. While day and month are
-// typed the browser already reports whole dates with the old year, so the page may hold a mixture by then.
-type Visit = { before: string; last: string; partial: boolean };
-type Hold = { input: HTMLInputElement; seen: boolean; shown: boolean; over: boolean; latest?: unknown };
-const visits = new WeakMap<HTMLInputElement, Visit>();
-const holds = new WeakMap<object, Map<string, Hold>>();
-let mouseDown = false;
-/** A Save that turned grey under the mouse, because the earlier date came back, gets no mouseup, only a pointerup. */
-const UP = ['pointerup', 'mouseup'];
-function afterMouseUp(run: () => void): void {
-    const once = new AbortController();
-    for (const up of UP) document.addEventListener(up, () => { once.abort(); setTimeout(run); }, { capture: true, signal: once.signal });
-}
-
-function heldField(store: DateStore, id: unknown): Hold | undefined {
-    const hold = typeof id === 'string' ? holds.get(store)?.get(id) : undefined;
-    if (hold?.input.isConnected) return hold;
-    if (hold) holds.get(store)?.delete(id as string);
-    return undefined;
-}
-/** The message stays until the date is finished or cleared: the package clears it whenever the box is left. */
-function keepsMessage(store: DateStore, action: unknown): boolean {
-    const { type, payload } = (action ?? {}) as { type?: unknown; payload?: { widgetId?: unknown } };
-    const hold = type === 'widget/setError' ? heldField(store, payload?.widgetId) : undefined;
-    if (hold) hold.latest = action;
-    return !!hold;
-}
-function release(store: DateStore, id: string): void {
-    const hold = heldField(store, id);
-    if (!hold) return;
-    hold.over = true;
-    const clear = () => {
-        if (!hold.over || holds.get(store)?.get(id) !== hold) return;
-        holds.get(store)?.delete(id);
-        store.dispatch(hold.latest ?? setError({ widgetId: id, errors: [] }));
-    };
-    // A message that goes away between mouse down and mouse up moves the button away from the click.
-    if (mouseDown) afterMouseUp(clear);
-    else clear();
-}
-function showMessage(entry: Entry, id: string, hold: Hold): void {
-    if (hold.shown || heldField(entry.store, id) !== hold) return;
-    hold.shown = true;
-    holds.get(entry.store)?.delete(id);
-    entry.store.dispatch(setError({ widgetId: id, errors: [entry.message] }));
-    holds.get(entry.store)?.set(id, hold);
+    if (listening || typeof document === 'undefined') return;
+    listening = true;
+    for (const name of ['input', 'change']) document.addEventListener(name, typing, true);
+    document.addEventListener('focusout', (event) => { const input = dateInput(event.target); if (input) settle(input); }, true);
+    document.addEventListener('mousedown', () => { mouseDown = true; }, true);
+    for (const up of MOUSE_UP) document.addEventListener(up, () => { mouseDown = false; }, true);
+    document.addEventListener('click', save, true);
 }
 
 function dateInput(target: EventTarget | null): HTMLInputElement | null {
     return target instanceof HTMLInputElement && target.type === 'date' ? target : null;
 }
-function isUnfinished(input: HTMLInputElement): boolean {
-    return /^0\d{3}-/.test(input.value) || (input.value === '' && input.validity.badInput);
-}
 function idOf(input: HTMLInputElement): string | undefined {
     return input.closest<HTMLElement>('[data-widget-id]')?.dataset.widgetId;
 }
-function report(input: HTMLInputElement): void {
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+function isUnfinished(input: HTMLInputElement): boolean {
+    return /^0\d{3}-/.test(input.value) || (input.value === '' && input.validity.badInput);
+}
+/** The form a box belongs to. A row or edit window is drawn outside its form and is found by its field. */
+function entryFor(node: Element): Entry | undefined {
+    for (const root of roots.keys()) if (!root.isConnected) roots.delete(root);
+    const local = node.closest('[data-oan-date-store]');
+    if (local && roots.has(local)) return roots.get(local);
+    const all = Array.from(roots.entries());
+    for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement) {
+        const id = (ancestor as HTMLElement).dataset?.widgetId;
+        const matches = id ? all.filter(([root]) =>
+            Array.from(root.querySelectorAll<HTMLElement>('[data-widget-id]')).some((field) => field.dataset.widgetId === id)) : [];
+        if (matches.length === 1) return matches[0][1];
+    }
+    return all.length === 1 ? all[0][1] : undefined;
 }
 
-/** The typing since the box was last left. React keeps the date the page holds in the box's value attribute. */
-function visitOf(input: HTMLInputElement): Visit {
-    const visit = visits.get(input) ?? { before: input.defaultValue, last: input.defaultValue, partial: false };
-    visits.set(input, visit);
-    return visit;
-}
-function holdUnfinished(event: Event): void {
+function typing(event: Event): void {
     const input = dateInput(event.target);
     if (!input) return;
-    const visit = visitOf(input);
-    if (isUnfinished(input)) {
-        visit.partial = true;
-        event.stopImmediatePropagation();
-        return;
-    }
-    Object.assign(visit, { last: input.value, partial: false });
-    const entry = entryFor(input);
-    const id = idOf(input);
-    if (entry && id) release(entry.store, id);
+    // React keeps the date the page holds in the box's value attribute.
+    if (!typedOver.has(input)) typedOver.set(input, input.defaultValue);
+    if (isUnfinished(input)) event.stopImmediatePropagation();
 }
-function leaveDate(event: Event): void {
-    const input = dateInput(event.target);
-    if (!input) return;
-    settle(input);
-    visits.delete(input);
+function report(input: HTMLInputElement): void {
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    typedOver.delete(input);
 }
 function settle(input: HTMLInputElement): void {
-    const visit = visitOf(input);
     const entry = entryFor(input);
     const id = idOf(input);
+    const before = typedOver.get(input);
+    typedOver.delete(input);
     if (!entry || !id) return;
-    if (input.value === '' && !input.validity.badInput) {
-        // Every part was deleted. The browser reported only the first deletion, so the empty box is reported now.
-        if (visit.last || heldField(entry.store, id)) report(input);
-        return;
-    }
-    if (!visit.partial && !isUnfinished(input)) return;
-    if (visit.before || visit.last) {
+    if (isUnfinished(input)) {
         // The prototype's setter, as a user's change: React keeps its own on the box to notice what the page wrote.
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, visit.before);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, before ?? input.defaultValue);
         report(input);
+        const hold: Hold = heldField(entry.store, id) ?? { input, seen: false, done: false };
+        Object.assign(hold, { seen: false, done: false });
+        holds.get(entry.store)?.set(id, hold);
+        afterMouseUp(() => show(entry, id, hold));
+    } else if (before !== undefined) {
+        // When every part is deleted, the browser reports only the first.
+        if (!input.value && input.defaultValue) report(input);
+        finish(entry.store, id);
     }
-    const held = heldField(entry.store, id);
-    if (held) {
-        // Left unfinished once more, with the message still there: the next save waits again.
-        if (held.over) Object.assign(held, { over: false, seen: false });
-        return;
-    }
-    const hold: Hold = { input, seen: false, shown: false, over: false };
-    if (!holds.has(entry.store)) holds.set(entry.store, new Map());
-    holds.get(entry.store)?.set(id, hold);
-    // A message that appears between mouse down and mouse up moves the button away from the click.
-    if (mouseDown) afterMouseUp(() => showMessage(entry, id, hold));
-    else showMessage(entry, id, hold);
 }
-/** True when a save must wait: always while the date is half typed, once after the earlier date came back. */
+
+function heldField(store: DateStore, id: string): Hold | undefined {
+    const hold = holds.get(store)?.get(id);
+    if (hold && !hold.input.isConnected) holds.get(store)?.delete(id);
+    return hold?.input.isConnected ? hold : undefined;
+}
+function show(entry: Entry, id: string, hold: Hold): void {
+    if (hold.done || heldField(entry.store, id) !== hold) return;
+    speaking = true;
+    entry.store.dispatch(setError({ widgetId: id, errors: [entry.message] }));
+    speaking = false;
+}
+/** The message goes, and what the package had to say about the field meanwhile comes in its place. */
+function finish(store: DateStore, id: string): void {
+    const hold = heldField(store, id);
+    if (!hold) return;
+    hold.done = true;
+    afterMouseUp(() => {
+        if (!hold.done || heldField(store, id) !== hold) return;
+        holds.get(store)?.delete(id);
+        store.dispatch(hold.latest ?? setError({ widgetId: id, errors: [] }));
+    });
+}
+/** A Save that turned grey under the mouse, because the earlier date came back, gets no mouseup, only a pointerup. */
+const MOUSE_UP = ['pointerup', 'mouseup'];
+/** A message that comes or goes between mouse down and mouse up moves the button away from the click. */
+function afterMouseUp(run: () => void): void {
+    if (!mouseDown) return run();
+    const once = new AbortController();
+    for (const up of MOUSE_UP) document.addEventListener(up, () => { once.abort(); setTimeout(run); }, { capture: true, signal: once.signal });
+}
+
+/** True when a save must wait: once after an unfinished date was taken back. */
 function mustWait(input: HTMLInputElement, entry: Entry, id: string): boolean {
-    if (isUnfinished(input)) settle(input);
+    settle(input);
     const hold = heldField(entry.store, id);
     if (!hold) return false;
-    if ((hold.seen || hold.over) && !isUnfinished(input)) {
-        release(entry.store, id);
+    if (hold.done || hold.seen) {
+        finish(entry.store, id);
         return false;
     }
     hold.seen = true;
-    showMessage(entry, id, hold);
+    show(entry, id, hold);
     return true;
 }
 /** True when the date itself is refused, such as one outside its limits. Leaving the box checks it afresh. */
@@ -192,32 +170,30 @@ function isRefused(input: HTMLInputElement, entry: Entry, id: string): boolean {
     if (before instanceof HTMLElement) before.focus({ preventScroll: true });
     return false;
 }
+/** The part of the page a button saves: a section, a row window, or the whole form. */
+function savedBy(button: Element): ParentNode | undefined {
+    const next = button.closest('.intake-form-save-btn');
+    if (next) return next.closest('.intake-form-accordion-item') ?? document;
+    const parent = button.parentElement;
+    if (parent?.lastElementChild !== button) return undefined;
+    if (parent.matches('.edit-controls-container .edit-controls-buttons')) return button.closest('.section') ?? document;
+    const dialog = button.closest('.dialog-table-modal');
+    if (dialog && parent.classList.contains('mt-6')) return dialog;
+    const submit = document.querySelector('.intake-form-accordion-content') &&
+        parent.matches('div.flex.gap-4.w-full.justify-center') && button.closest('.fixed.inset-0');
+    return submit || parent.matches('.pt-2.gap-3') ? document : undefined;
+}
 function save(event: Event): void {
     const button = (event.target as Element | null)?.closest?.('button');
-    if (!button) return;
-    const next = button.closest('.intake-form-save-btn');
-    const edit = button.closest('.edit-controls-container .edit-controls-buttons');
-    const dialog = button.closest('.dialog-table-modal');
-    const parent = button.parentElement;
-    const customSubmit = parent?.classList.contains('pt-2') && parent.classList.contains('gap-3') && parent.lastElementChild === button;
-    const finalSubmit = document.querySelector('.intake-form-accordion-content') &&
-        parent?.matches('div.flex.gap-4.w-full.justify-center') && parent.lastElementChild === button && button.closest('.fixed.inset-0');
-    const editSave = edit && edit.lastElementChild === button;
-    const rowSave = dialog && parent?.classList.contains('mt-6') && parent.lastElementChild === button;
-    if (!next && !editSave && !rowSave && !customSubmit && !finalSubmit) return;
-    const scope: ParentNode = next?.closest('.intake-form-accordion-item') ?? (editSave ? button.closest('.section') : null) ??
-        (rowSave ? dialog : null) ?? document;
-    const inputs = Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="date"]'));
-    for (const input of inputs) {
+    const scope = button ? savedBy(button) : undefined;
+    for (const input of Array.from(scope?.querySelectorAll<HTMLInputElement>('input[type="date"]') ?? [])) {
         const entry = entryFor(input);
         const id = idOf(input);
         if (!entry || !id || !(mustWait(input, entry, id) || isRefused(input, entry, id))) continue;
         event.preventDefault();
-        event.stopPropagation();
         event.stopImmediatePropagation();
         input.closest<HTMLElement>('[data-widget-id]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         input.focus({ preventScroll: true });
         return;
     }
 }
-
