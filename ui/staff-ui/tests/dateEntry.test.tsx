@@ -149,14 +149,15 @@ describe('DA date entry', () => {
       expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
       await act(async () => button.click()); expect(clicks).toBe(1); expect(saved(store)).toBe('1985-10-05');
   });
-  it('shows the message only after the mouse button is up, so the click still meets its button', async () => {
+  // A Save that turned grey under the mouse gets a pointerup, but no mouseup.
+  it.each(['mouseup', 'pointerup'])('shows the message only after the mouse button is up, so the click still meets its button (%s)', async (up) => {
       const store = createWidgetStore();
       act(() => store.dispatch(setValues({ [ROOT]: { service_date: '1985-10-05' } } as never)));
       const input = await mount(store);
       await act(async () => report(input, '0019-10-05'));
       await act(async () => { input.dispatchEvent(new Event('mousedown', { bubbles: true })); input.dispatchEvent(new Event('focusout', { bubbles: true })); });
       expect(input.value).toBe('1985-10-05'); expect(store.getState().widget.errors.service_date).toBeUndefined();
-      await act(async () => { input.dispatchEvent(new Event('mouseup', { bubbles: true })); await new Promise((done) => setTimeout(done, 5)); });
+      await act(async () => { input.dispatchEvent(new Event(up, { bubbles: true })); await new Promise((done) => setTimeout(done, 5)); });
       expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
   });
   /** One click with the mouse. The button moves, and loses the click, if the message changes before the button is up. */

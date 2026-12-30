@@ -33,7 +33,7 @@ export function installDateEntry(store: DateStore, message: string, root?: Eleme
     document.addEventListener('change', holdUnfinished, true);
     document.addEventListener('focusout', leaveDate, true);
     document.addEventListener('mousedown', () => { mouseDown = true; }, true);
-    document.addEventListener('mouseup', () => { mouseDown = false; }, true);
+    for (const up of UP) document.addEventListener(up, () => { mouseDown = false; }, true);
     document.addEventListener('click', save, true);
 }
 
@@ -59,6 +59,12 @@ type Hold = { input: HTMLInputElement; seen: boolean; shown: boolean; over: bool
 const visits = new WeakMap<HTMLInputElement, Visit>();
 const holds = new WeakMap<object, Map<string, Hold>>();
 let mouseDown = false;
+/** A Save that turned grey under the mouse, because the earlier date came back, gets no mouseup, only a pointerup. */
+const UP = ['pointerup', 'mouseup'];
+function afterMouseUp(run: () => void): void {
+    const once = new AbortController();
+    for (const up of UP) document.addEventListener(up, () => { once.abort(); setTimeout(run); }, { capture: true, signal: once.signal });
+}
 
 function heldField(store: DateStore, id: unknown): Hold | undefined {
     const hold = typeof id === 'string' ? holds.get(store)?.get(id) : undefined;
@@ -83,7 +89,7 @@ function release(store: DateStore, id: string): void {
         store.dispatch(hold.latest ?? setError({ widgetId: id, errors: [] }));
     };
     // A message that goes away between mouse down and mouse up moves the button away from the click.
-    if (mouseDown) document.addEventListener('mouseup', () => setTimeout(clear), { once: true, capture: true });
+    if (mouseDown) afterMouseUp(clear);
     else clear();
 }
 function showMessage(entry: Entry, id: string, hold: Hold): void {
@@ -159,7 +165,7 @@ function settle(input: HTMLInputElement): void {
     if (!holds.has(entry.store)) holds.set(entry.store, new Map());
     holds.get(entry.store)?.set(id, hold);
     // A message that appears between mouse down and mouse up moves the button away from the click.
-    if (mouseDown) document.addEventListener('mouseup', () => setTimeout(() => showMessage(entry, id, hold)), { once: true, capture: true });
+    if (mouseDown) afterMouseUp(() => showMessage(entry, id, hold));
     else showMessage(entry, id, hold);
 }
 /** True when a save must wait: always while the date is half typed, once after the earlier date came back. */
