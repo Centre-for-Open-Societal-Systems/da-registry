@@ -180,6 +180,7 @@ the git log and the pull requests.
 
 ### Fixed
 
+- The rules for unfinished and refused dates also hold in the date box of widget package 1.2.0, which has a field each for day, month and year.
 - The Celery worker opens a new database connection at every use. Its tasks run on separate event loops and shared
   pooled connections, so an attempt could fail with "attached to a different loop".
 - The ARTI logo in the staff portal header shows 32 px tall and no longer overflows the header: openg2p-data is

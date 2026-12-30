@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { SectionRenderer, WidgetProvider, createWidgetStore, setValues, widgetRegistry } from '@openg2p/registry-widgets';
 import { EthiopianTwinWidget } from '../overrides/src/oan/widgets/EthiopianTwinWidget';
 import { installDateEntry } from '../overrides/src/oan/widgets/dateEntry';
+import { DATE_BOX, leaveUnfinished, shownDate, typeDate } from './dateBoxes';
 
 widgetRegistry.register({ widget: 'oan-ethiopian-twin', component: EthiopianTwinWidget as never });
 vi.mock('../overrides/src/oan/widgets/RowFill', () => ({ useRow: () => null }));
@@ -118,16 +119,16 @@ it('SectionRenderer shows, changes and clears birth date twin without adding sav
     const rendered = renderSections([IDENTITY], record(null, 4, 1986));
     openSection(rendered.view.container, formId(IDENTITY));
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))).not.toBeNull());
-    const date = () => editableSection(rendered.view.container, formId(IDENTITY))?.querySelector('input[type="date"]') as HTMLInputElement;
+    const date = () => editableSection(rendered.view.container, formId(IDENTITY))?.querySelector(DATE_BOX) as HTMLInputElement;
     await waitFor(() => expect(date()).not.toBeNull());
 
-    fireEvent.change(date(), { target: { value: '2023-09-12' } });
+    typeDate(date(), '2023-09-12');
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))?.textContent).toContain('2016-01-01'));
-    fireEvent.change(date(), { target: { value: '2024-09-11' } });
+    typeDate(date(), '2024-09-11');
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))?.textContent).toContain('2017-01-01'));
-    fireEvent.change(date(), { target: { value: '' } });
+    typeDate(date(), '');
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))?.textContent).not.toContain('2017-01-01'));
-    fireEvent.change(date(), { target: { value: '2023-09-13' } });
+    typeDate(date(), '2023-09-13');
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))?.textContent).toContain('2016-01-02'));
 
     const editForm = editableSection(rendered.view.container, formId(IDENTITY))!;
@@ -148,9 +149,9 @@ it('Staff SectionRenderer shows the Ethiopian twin for its Gregorian birth date'
     openSection(rendered.view.container, formId(STAFF_IDENTITY));
     await waitFor(() => expect(editableSection(rendered.view.container, formId(STAFF_IDENTITY))).not.toBeNull());
     const edit = editableSection(rendered.view.container, formId(STAFF_IDENTITY))!;
-    const date = edit.querySelector('input[type="date"]') as HTMLInputElement;
-    expect(date.value).toBe('');
-    fireEvent.change(date, { target: { value: '2023-09-12' } });
+    const date = edit.querySelector(DATE_BOX) as HTMLInputElement;
+    expect(shownDate(date)).toBe('');
+    typeDate(date, '2023-09-12');
     await waitFor(() => expect(edit.textContent).toContain('2016-01-01'));
 });
 
@@ -160,18 +161,14 @@ it('shows the unfinished-date message for a date in the real edit portal', async
     openSection(rendered.view.container, formId(IDENTITY));
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))).not.toBeNull());
     const edit = editableSection(rendered.view.container, formId(IDENTITY))!;
-    const date = edit.querySelector('input[type="date"]') as HTMLInputElement;
-    fireEvent.change(date, { target: { value: '1991-01-03' } });
+    const date = edit.querySelector(DATE_BOX) as HTMLInputElement;
+    typeDate(date, '1991-01-03');
     await waitFor(() => expect(rendered.store.getState().widget.values[PERSON]?.birth_date).toBe('1991-01-03'));
     // Leaving the box makes this the earlier date; the unfinished one below belongs to the next visit.
     fireEvent.blur(date);
-    // The short year comes after a whole date with the old year, as a browser reports it.
-    fireEvent.change(date, { target: { value: '1991-01-22' } });
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(date, '0019-01-03');
-    date.dispatchEvent(new Event('input', { bubbles: true }));
-    date.dispatchEvent(new Event('focusout', { bubbles: true }));
+    leaveUnfinished(date);
     await waitFor(() => expect(rendered.store.getState().widget.errors.birth_date).toContain('Enter the full date'));
-    await waitFor(() => expect(date.value).toBe('1991-01-03'));
+    await waitFor(() => expect(shownDate(date)).toBe('1991-01-03'));
 });
 
 it('SectionRenderer adds and edits dependent rows with a display-only Ethiopian twin', async () => {
@@ -182,10 +179,9 @@ it('SectionRenderer adds and edits dependent rows with a display-only Ethiopian 
     fireEvent.click(screen.getByRole('button', { name: /add/i }));
     await waitFor(() => expect(document.querySelector('.dialog-table-modal')).not.toBeNull());
     const dialog = document.querySelector('.dialog-table-modal') as HTMLElement;
-    const inputs = dialog.querySelectorAll('input');
-    const date = Array.from(inputs).find((input) => input.type === 'date') as HTMLInputElement;
-    expect(date).toBeDefined();
-    fireEvent.change(date, { target: { value: '2023-09-12' } });
+    const date = dialog.querySelector(DATE_BOX) as HTMLInputElement;
+    expect(date).not.toBeNull();
+    typeDate(date, '2023-09-12');
     await waitFor(() => expect(dialog.textContent).toContain('2016-01-01'));
     const memberName = Array.from(dialog.querySelectorAll('input')).find((input) => input.type === 'text') as HTMLInputElement;
     fireEvent.change(memberName, { target: { value: 'Mahi' } });
@@ -208,9 +204,9 @@ it('SectionRenderer adds and edits dependent rows with a display-only Ethiopian 
     fireEvent.click(editButtons[0]);
     await waitFor(() => expect(document.querySelector('.dialog-table-modal')).not.toBeNull());
     const editDialog = document.querySelector('.dialog-table-modal') as HTMLElement;
-    const editDate = editDialog.querySelector('input[type="date"]') as HTMLInputElement;
+    const editDate = editDialog.querySelector(DATE_BOX) as HTMLInputElement;
     await waitFor(() => expect(editDialog.textContent).toContain('2016-01-01'));
-    fireEvent.change(editDate, { target: { value: '2023-09-13' } });
+    typeDate(editDate, '2023-09-13');
     await waitFor(() => expect(editDialog.textContent).toContain('2016-01-02'));
     fireEvent.click(Array.from(editDialog.querySelectorAll('button')).find((button) => /^save$/i.test(button.textContent ?? ''))!);
     await waitFor(() => expect(rendered.store.getState().widget.values[DEPENDENTS.sectionRegisterId]?.records?.[0]?.date_of_birth).toBe('2023-09-13'));
@@ -224,8 +220,8 @@ it('SectionRenderer leaves month-year-only birth data untouched while phone is s
     const rendered = renderSections([IDENTITY, CONTACT], initial);
     openSection(rendered.view.container, formId(IDENTITY));
     await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))).not.toBeNull());
-    const date = editableSection(rendered.view.container, formId(IDENTITY))?.querySelector('input[type="date"]') as HTMLInputElement;
-    expect(date.value).toBe('');
+    const date = editableSection(rendered.view.container, formId(IDENTITY))?.querySelector(DATE_BOX) as HTMLInputElement;
+    expect(shownDate(date)).toBe('');
     const birthTwin = editableSection(rendered.view.container, formId(IDENTITY))?.querySelector('[data-widget-id="birth_date_ethiopian_twin"]');
     expect(birthTwin?.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 
