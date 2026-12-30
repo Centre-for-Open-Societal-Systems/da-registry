@@ -180,6 +180,7 @@ the git log and the pull requests.
 
 ### Fixed
 
+- The rules for unfinished and refused dates also hold in the date box of widget package 1.2.0, which has a field each for day, month and year.
 - The ARTI logo in the staff portal header shows 32 px tall and no longer overflows the header: openg2p-data is
   pinned to `228300d` (its PR #120; was `7c216d4`).
 - New Executive Officers got a Keycloak account without the `oan-client` role and without the set-password mail. The

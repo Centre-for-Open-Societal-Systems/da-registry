@@ -25,7 +25,12 @@ function report(input: HTMLInputElement, value: string, badInput = false) {
 function saved(store: WidgetStore) { return (store.getState().widget.values as Record<string, Record<string, unknown>>)[ROOT]?.service_date; }
 afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); root = undefined; host = undefined; });
 
-describe('DA date entry', () => {
+// These play the browser's own date box, key by key. Packages from 1.2.0 on have none: see datePartsEntry.test.tsx.
+const ownBox = await (async () => {
+  const input = await mount(createWidgetStore()); act(() => root?.unmount()); document.body.replaceChildren(); root = undefined;
+  return input !== null;
+})();
+describe.skipIf(!ownBox)('DA date entry', () => {
   it('holds short year values and accepts the full date', async () => {
     const store = createWidgetStore(); const input = await mount(store);
     act(() => store.dispatch(setValues({ [ROOT]: { service_date: '1980-01-02' } } as never)));
