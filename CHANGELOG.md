@@ -10,7 +10,7 @@ the git log and the pull requests.
 
 - A future date in a field for past dates shows its message and no longer breaks the page.
 - A stored date can be removed again by deleting all its parts in the date box.
-- An unfinished Gregorian date keeps its stored value and shows a message; Save is held once after the controlled picker restores the box.
+- A date left unfinished brings back the date from before it was entered, never a mixture of both, and "Enter the full date" stays until the date is finished, cleared or saved.
 - Staff and DA staff-entered birth and joining dates use Gregorian pickers with read-only Ethiopian dates beside them.
 - A person in the Staff register can get a Keycloak account, as a person in the DA register does: created under the
   Staff ID once the record is approved, with the mail to set a password (`keycloak_users.py`). It has its own switch,
