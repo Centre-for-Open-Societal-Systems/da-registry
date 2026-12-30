@@ -359,7 +359,7 @@ To add or change a register, table, section, widget or rule in `da-extension/`, 
 4. Never commit to `staging` directly. A fix goes into `develop` first and is promoted.
 5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag. Then raise `version` in `init.yaml` by a small pull request to `develop`.
 
-Requested protection for `develop` and `staging` (set by an organisation admin): pull request required, checks green, no force push, no deletion. The default branch should be `develop`.
+Requested protection (set by an organisation admin): on `develop` pull request required, checks green, no force push, no deletion; on `staging` and `main` no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
 
 **This repository**
 
