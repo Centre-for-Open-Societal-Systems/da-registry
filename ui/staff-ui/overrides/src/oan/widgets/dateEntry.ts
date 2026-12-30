@@ -175,6 +175,17 @@ function mustWait(input: HTMLInputElement, entry: Entry, id: string): boolean {
     showMessage(entry, id, hold);
     return true;
 }
+/** True when the date itself is refused, such as one outside its limits. Leaving the box checks it afresh. */
+function isRefused(input: HTMLInputElement, entry: Entry, id: string): boolean {
+    const refused = () => Boolean(entry.store.getState().widget.errors?.[id]?.length);
+    if (!refused() || !input.value || input.disabled || input.readOnly) return false;
+    const before = document.activeElement;
+    input.focus({ preventScroll: true });
+    input.blur();
+    if (refused()) return true;
+    if (before instanceof HTMLElement) before.focus({ preventScroll: true });
+    return false;
+}
 function save(event: Event): void {
     const button = (event.target as Element | null)?.closest?.('button');
     if (!button) return;
@@ -194,7 +205,7 @@ function save(event: Event): void {
     for (const input of inputs) {
         const entry = entryFor(input);
         const id = idOf(input);
-        if (!entry || !id || !mustWait(input, entry, id)) continue;
+        if (!entry || !id || !(mustWait(input, entry, id) || isRefused(input, entry, id))) continue;
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
