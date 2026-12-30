@@ -78,8 +78,11 @@ def worker_process():
                                              IncomingEnrichedTransformedData, IncomingRawDataPayload)
     from openg2p_registry_extensions.register_domain.models import G2PRegisterDA
     from sqlalchemy import func, select, text
+    from openg2p_registry_core.services import G2PChangeRequestSectionPayloadService
     from sqlalchemy.orm import Session
 
+    if G2PChangeRequestSectionPayloadService.get_component() is None:
+        G2PChangeRequestSectionPayloadService()  # creates change requests; the platform's worker does not start it
     database = Engine.get_engine()
     for table in BaseORMModel.metadata.tables.values():  # search indexes need pg_trgm; no task here searches
         table.indexes -= {index for index in table.indexes if "trgm" in str(index.dialect_options["postgresql"]["ops"])}
