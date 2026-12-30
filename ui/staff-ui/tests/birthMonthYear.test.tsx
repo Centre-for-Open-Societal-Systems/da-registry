@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { SectionRenderer, WidgetProvider, createWidgetStore, setValues, widgetRegistry } from '@openg2p/registry-widgets';
 import { EthiopianTwinWidget } from '../overrides/src/oan/widgets/EthiopianTwinWidget';
+import { installDateEntry } from '../overrides/src/oan/widgets/dateEntry';
 import { DATE_BOX, typeDate } from './dateBoxes';
 
 widgetRegistry.register({ widget: 'oan-ethiopian-twin', component: EthiopianTwinWidget as never });
@@ -34,13 +35,16 @@ describe.each(['da_identity_section_01', 'staff_identity_section_01'])('month an
                     schemaData: initial, dataSourceRequestHandler: async () => [],
                     onSectionSave: (change: unknown) => saved.push(change),
                 }))));
-        return { container, saved };
+        // As on the page: with it a stored date can be removed.
+        installDateEntry(store as never, { message: 'Enter the full date' }, container);
+        return { container, saved, store };
     }
     const line = (root: ParentNode, id: string) => root.querySelector(`[data-widget-id="${id}"]`)?.textContent ?? null;
     async function edit(container: HTMLElement) {
         fireEvent.click(container.querySelector(`[data-section-id="${sectionId}"] button`)!);
         const form = () => document.querySelector(`[data-section-id="${sectionId}-edit"]`) as HTMLElement;
         await waitFor(() => expect(form()?.querySelector(DATE_BOX)).toBeTruthy());
+        await new Promise((done) => setTimeout(done, 50)); // the form has settled, as when a person starts typing
         return form;
     }
 
@@ -106,6 +110,46 @@ describe.each(['da_identity_section_01', 'staff_identity_section_01'])('month an
         await waitFor(() => expect(saved).toHaveLength(1));
         expect(sent(saved).slice(1)).toEqual([4, 1980]);
         expect(sent(saved)[0] ?? null).toBeNull();
+    });
+
+    it('follows a date that is typed, removed and typed again for a person without either', async () => {
+        const { container, saved } = open(person({}));
+        const form = await edit(container);
+        const box = () => form().querySelector(DATE_BOX) as HTMLInputElement;
+        typeDate(box(), '1990-05-15');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).toBeNull());
+        typeDate(box(), '');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).not.toBeNull());
+        typeDate(box(), '1988-01-05');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).toBeNull());
+        await new Promise((done) => setTimeout(done, 50));
+        save(form);
+        await waitFor(() => expect(saved).toHaveLength(1));
+        expect(sent(saved)).toEqual(['1988-01-05', 4, 1980]);
+    });
+
+    it('settles when the saved record comes back and its date is then removed', async () => {
+        const first = person({ birth_date: null, birth_month_ec: 4, birth_year_ec: 1980 });
+        const { container, saved, store } = open(first);
+        let form = await edit(container);
+        typeDate(form().querySelector(DATE_BOX) as HTMLInputElement, '1990-05-15');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).toBeNull());
+        await new Promise((done) => setTimeout(done, 50));
+        save(form);
+        await waitFor(() => expect(saved).toHaveLength(1));
+        await waitFor(() => expect(document.querySelector(`[data-section-id="${sectionId}-edit"]`)).toBeNull());
+        // The package keeps a value under its path and under the field's id.
+        store.dispatch(setValues({ ...person({ birth_date: '1990-05-15', birth_month_ec: 9, birth_year_ec: 1982 }), birth_date: '1990-05-15' } as never));
+        form = await edit(container);
+        let writes = 0;
+        const stop = store.subscribe(() => { writes += 1; });
+        typeDate(form().querySelector(DATE_BOX) as HTMLInputElement, '');
+        await waitFor(() => expect(line(form(), 'known_birth_year')).not.toBeNull());
+        await new Promise((done) => setTimeout(done, 200));
+        stop();
+        expect(writes).toBeLessThan(40);
+        const record = (store.getState() as any).widget.values[seed.sectionRegisterId];
+        expect([record.birth_month_ec, record.birth_year_ec]).toEqual([9, 1982]);
     });
 
     it('leaves the month and year alone when the date is not touched', async () => {
