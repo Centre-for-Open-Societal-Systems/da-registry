@@ -3,6 +3,8 @@
 The seed job runs psql with ON_ERROR_STOP off, so a broken statement deploys without failing. Here
 it fails. Takes the files the db-seed image ships, after the staff API image's own migration. Does
 not touch any existing database. awe_meta_data/ belongs to the AWE database and is not run.
+
+The same server then serves the Celery worker's database connection test, which runs in the celery image.
 """
 from __future__ import annotations
 
@@ -16,6 +18,8 @@ import uuid
 
 API_IMAGE = os.environ.get("SEED_REPLAY_API_IMAGE", "registry/staff-api:ci")
 SEED_IMAGE = os.environ.get("SEED_REPLAY_SEED_IMAGE", "registry/db-seed:ci")
+WORKER_IMAGE = "registry/celery:ci"
+ROOT = Path(__file__).resolve().parents[2]
 DATABASE = "seed_replay"
 SECTION_FIXTURES = (
     "da_identity_section_01",
@@ -31,6 +35,20 @@ def command(*args: str, data: bytes | None = None) -> str:
     if result.returncode:
         raise RuntimeError((result.stderr or result.stdout).decode(errors="replace")[-4000:])
     return result.stdout.decode(errors="replace")
+
+
+def check_worker_connections(network: str, database: str) -> None:
+    """The worker's tasks one after another in one process, on a database of their own in the same server."""
+    command("docker", "build", "--quiet", "--load", "-f", str(ROOT / "docker/celery/Dockerfile"), "-t", WORKER_IMAGE,
+            str(ROOT))
+    run = subprocess.run(
+        ["docker", "run", "--rm", "--network", network, "-v", f"{ROOT}:/repo:ro", "--entrypoint", "python",
+         "-e", f"DA_TEST_DATABASE_URL=postgresql+asyncpg://postgres:unused@{database}/postgres", WORKER_IMAGE,
+         "/repo/da-extension/tests/test_worker_database_connections.py"], capture_output=True, text=True)
+    output = run.stdout + run.stderr
+    if run.returncode or "Ran 1 test" not in output or "skipped" in output:
+        raise RuntimeError(output[-8000:])
+    print(output)
 
 
 def main() -> None:
@@ -109,6 +127,7 @@ def main() -> None:
             raise RuntimeError(f"A second seed run changed: {', '.join(changed)}")
         print(f"seed replay PASS: {len(files)} files, run twice; {len(second)} tables stable; "
               f"{len(SECTION_FIXTURES)} section fixtures matched on each run")
+        check_worker_connections(name, database)
     finally:
         subprocess.run(["docker", "rm", "--force", container, database], capture_output=True)
         subprocess.run(["docker", "network", "rm", name], capture_output=True)
