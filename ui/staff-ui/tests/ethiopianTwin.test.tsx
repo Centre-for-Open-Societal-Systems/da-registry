@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SectionRenderer, WidgetProvider, createWidgetStore, setValues, widgetRegistry } from '@openg2p/registry-widgets';
 import { EthiopianTwinWidget } from '../overrides/src/oan/widgets/EthiopianTwinWidget';
+import { installDateEntry } from '../overrides/src/oan/widgets/dateEntry';
 
 widgetRegistry.register({ widget: 'oan-ethiopian-twin', component: EthiopianTwinWidget as never });
 vi.mock('../overrides/src/oan/widgets/RowFill', () => ({ useRow: () => null }));
@@ -151,6 +152,22 @@ it('Staff SectionRenderer shows the Ethiopian twin for its Gregorian birth date'
     expect(date.value).toBe('');
     fireEvent.change(date, { target: { value: '2023-09-12' } });
     await waitFor(() => expect(edit.textContent).toContain('2016-01-01'));
+});
+
+it('shows the unfinished-date message for a date in the real edit portal', async () => {
+    const rendered = renderSections([IDENTITY], record('1990-01-02', 4, 1986));
+    installDateEntry(rendered.store, 'Enter the full date', rendered.view.container);
+    openSection(rendered.view.container, formId(IDENTITY));
+    await waitFor(() => expect(editableSection(rendered.view.container, formId(IDENTITY))).not.toBeNull());
+    const edit = editableSection(rendered.view.container, formId(IDENTITY))!;
+    const date = edit.querySelector('input[type="date"]') as HTMLInputElement;
+    fireEvent.change(date, { target: { value: '1991-01-03' } });
+    await waitFor(() => expect(rendered.store.getState().widget.values[PERSON]?.birth_date).toBe('1991-01-03'));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(date, '0019-01-03');
+    date.dispatchEvent(new Event('input', { bubbles: true }));
+    date.dispatchEvent(new Event('focusout', { bubbles: true }));
+    await waitFor(() => expect(rendered.store.getState().widget.errors.birth_date).toContain('Enter the full date'));
+    await waitFor(() => expect(date.value).toBe('1991-01-03'));
 });
 
 it('SectionRenderer adds and edits dependent rows with a display-only Ethiopian twin', async () => {
