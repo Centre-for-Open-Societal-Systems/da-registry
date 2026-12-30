@@ -10,6 +10,7 @@ let host: HTMLElement | undefined;
 function config() { return { widget: 'date', 'widget-id': 'service_date', 'widget-label': 'Date', 'widget-data-path': `${ROOT}.service_date`, 'widget-type': 'input', 'widget-data-format': { calendar: 'gregory', inputMethod: 'picker', dateFormat: 'YYYY-MM-DD' } }; }
 async function mount(store: WidgetStore) {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  installDateEntry(store, 'Enter the full date', host);
   const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
   await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config() })))));
   return host.querySelector<HTMLInputElement>('input[type="date"]')!;
@@ -25,13 +26,13 @@ afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); r
 
 describe('DA date entry', () => {
   it('holds short year values and accepts the full date', async () => {
-    const store = createWidgetStore(); installDateEntry(store, 'Enter the full date'); const input = await mount(store);
+    const store = createWidgetStore(); const input = await mount(store);
     act(() => store.dispatch(setValues({ [ROOT]: { service_date: '1980-01-02' } } as never)));
     for (const year of ['0001', '0019', '0198']) { await act(async () => report(input, `${year}-10-05`)); expect(saved(store)).toBe('1980-01-02'); expect(input.value).toBe(`${year}-10-05`); }
     await act(async () => report(input, '1985-10-05')); expect(saved(store)).toBe('1985-10-05');
   });
   it('keeps stored value for badInput, shows a message on blur, blocks save, then clears message and releases on purpose-clear', async () => {
-    const store = createWidgetStore(); installDateEntry(store, 'Enter the full date');
+    const store = createWidgetStore();
     act(() => store.dispatch(setValues({ [ROOT]: { service_date: '1985-10-05' } } as never)));
     const input = await mount(store);
     const save = document.createElement('button'); save.className = 'intake-form-save-btn'; host!.append(save);
@@ -43,5 +44,56 @@ describe('DA date entry', () => {
     await act(async () => save.click()); expect(savedClick).toBe(false);
     await act(async () => report(input, '', false)); expect(saved(store)).toBeFalsy(); expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
     await act(async () => save.click()); expect(savedClick).toBe(true);
+  });
+  it('checks every date box in a save scope', async () => {
+    const store = createWidgetStore();
+    host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    installDateEntry(store, 'Enter the full date', host);
+    const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
+    const second = { ...config(), 'widget-id': 'service_end', 'widget-data-path': `${ROOT}.service_end` };
+    await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key },
+      createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config() })),
+      createElement('div', { 'data-widget-id': 'service_end' }, createElement(DateWidget as never, { config: second })))));
+    const inputs = host.querySelectorAll<HTMLInputElement>('input[type="date"]');
+    const button = document.createElement('button'); button.className = 'intake-form-save-btn'; host.append(button);
+    let savedClick = false; button.addEventListener('click', () => { savedClick = true; });
+    await act(async () => report(inputs[1], '0019-10-05'));
+    await act(async () => button.click());
+    expect(savedClick).toBe(false);
+  });
+  it.each([
+    ['0019 over stored', '1985-10-05', '0019-10-05', false, '1985-10-05'],
+    ['day deleted over stored', '1985-10-05', '', true, '1985-10-05'],
+    ['0019 over empty', undefined, '0019-10-05', false, ''],
+    ['day deleted over empty', undefined, '', true, ''],
+  ] as const)('%s restores or clears visibly and holds exactly one save afterward', async (_name, initial, typed, badInput, afterBlur) => {
+    const store = createWidgetStore();
+    if (initial) act(() => store.dispatch(setValues({ [ROOT]: { service_date: initial } } as never)));
+    const input = await mount(store);
+    const button = document.createElement('button'); button.className = 'intake-form-save-btn'; host!.append(button);
+    let clicks = 0; button.addEventListener('click', () => clicks++);
+    await act(async () => report(input, typed, badInput));
+    await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
+    await act(async () => {});
+    expect(input.value).toBe(afterBlur);
+    if (afterBlur === '') Object.defineProperty(input, 'validity', { configurable: true, value: { badInput: false } });
+    expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
+    await act(async () => button.click()); expect(clicks).toBe(0);
+    await act(async () => button.click()); expect(clicks).toBe(1);
+  });
+  it('routes the unfinished-date message to the provider that owns the input', async () => {
+    const firstStore = createWidgetStore(); const secondStore = createWidgetStore();
+    const first = document.createElement('div'); const second = document.createElement('div'); document.body.append(first, second);
+    installDateEntry(firstStore, 'Enter the full date', first); installDateEntry(secondStore, 'Enter the full date', second);
+    const firstRoot = createRoot(first); const secondRoot = createRoot(second);
+    const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
+    const view = (store: WidgetStore) => createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config() })));
+    await act(async () => { firstRoot.render(view(firstStore)); secondRoot.render(view(secondStore)); });
+    const inputs = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+    await act(async () => report(inputs[1], '0019-10-05'));
+    await act(async () => inputs[1].dispatchEvent(new Event('focusout', { bubbles: true })));
+    expect(firstStore.getState().widget.errors.service_date).toBeUndefined();
+    expect(secondStore.getState().widget.errors.service_date).toContain('Enter the full date');
+    await act(async () => { firstRoot.unmount(); secondRoot.unmount(); });
   });
 });

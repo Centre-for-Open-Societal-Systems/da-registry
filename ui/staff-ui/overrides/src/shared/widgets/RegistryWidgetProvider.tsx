@@ -27,15 +27,18 @@ export function RegistryWidgetProvider({
     [config.branding],
   );
   const widgetStore = useMemo(() => store ?? createWidgetStore(), [store]);
-  installDateEntry(widgetStore, 'Enter the full date');
+  const fullDateMessage = translations.has('validation_date_full') ? translations('validation_date_full') : 'Enter the full date';
+  installDateEntry(widgetStore, fullDateMessage);
 
   return (
-    <WidgetProvider
-      {...props}
-      store={widgetStore}
-      t={t ?? translations}
-      theme={theme ?? brandingTheme}
-      dataSourceRequestHandler={handler ?? dataSourceRequestHandler}
-    />
+    <div ref={(element) => { if (element) installDateEntry(widgetStore, fullDateMessage, element); }} style={{ display: 'contents' }}>
+      <WidgetProvider
+        {...props}
+        store={widgetStore}
+        t={t ?? translations}
+        theme={theme ?? brandingTheme}
+        dataSourceRequestHandler={handler ?? dataSourceRequestHandler}
+      />
+    </div>
   );
 }
