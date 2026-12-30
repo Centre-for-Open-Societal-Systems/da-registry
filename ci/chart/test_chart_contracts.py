@@ -15,6 +15,11 @@ class ChartContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return [document for document in yaml.safe_load_all(result.stdout) if document]
 
+    def test_the_celery_worker_replaces_its_database_connections_at_every_use(self):
+        # Its task modules run on separate event loops and share the pool.
+        environment = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))["registry"]["celeryWorker"]["envVars"]
+        self.assertEqual(environment["REGISTRY_CELERY_WORKERS_DB_POOL_RECYCLE"], "0")
+
     def test_a_failed_startup_migration_fails_the_pod_and_the_init_waits_for_the_grant(self):
         # The APIs are off in the chart's own values (a deployment turns them on and names the images).
         command = [HELM, "template", "oan-check", str(CHART), "--namespace", "oan-check"]
