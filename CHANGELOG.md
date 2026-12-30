@@ -8,6 +8,9 @@ the git log and the pull requests.
 
 ### Added
 
+- A person whose import gave only the month and year of birth shows both, in the Ethiopian calendar, in the DA and Staff
+  registers. They are read-only, no day is filled in, and they are hidden once there is a full date of birth
+  (`meta_data/zz-staff/40_birth_month_and_year.sql`).
 - A future date in a field for past dates shows its message and no longer breaks the page.
 - A stored date can be removed again by deleting all its parts in the date box.
 - A date left unfinished brings back the date from before it was entered, never a mixture of both, and "Enter the full date" stays until the date is finished, cleared or saved.
