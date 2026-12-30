@@ -11,7 +11,7 @@ let host: HTMLElement | undefined;
 function config(options?: Record<string, unknown>) { return { ...(options ? { 'widget-data-options': options } : {}), widget: 'date', 'widget-id': 'service_date', 'widget-label': 'Date', 'widget-data-path': `${ROOT}.service_date`, 'widget-type': 'input', 'widget-data-format': { calendar: 'gregory', inputMethod: 'picker', dateFormat: 'YYYY-MM-DD' } }; }
 async function mount(store: WidgetStore, options?: Record<string, unknown>) {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  installDateEntry(store, 'Enter the full date', host);
+  installDateEntry(store, { message: 'Enter the full date' }, host);
   const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
   await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config(options) })))));
   return host.querySelector<HTMLInputElement>('input[type="date"]')!;
@@ -43,13 +43,14 @@ describe('DA date entry', () => {
     expect(host!.querySelector('.owt-field-error')?.textContent).toContain('Enter the full date');
     let savedClick = false; save.addEventListener('click', () => { savedClick = true; });
     await act(async () => save.click()); expect(savedClick).toBe(false);
-    await act(async () => report(input, '', false)); expect(saved(store)).toBeFalsy(); expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
+    await act(async () => report(input, '', false)); expect(saved(store)).toBeFalsy();
+    await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true }))); expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
     await act(async () => save.click()); expect(savedClick).toBe(true);
   });
   it('checks every date box in a save scope', async () => {
     const store = createWidgetStore();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    installDateEntry(store, 'Enter the full date', host);
+    installDateEntry(store, { message: 'Enter the full date' }, host);
     const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
     const second = { ...config(), 'widget-id': 'service_end', 'widget-data-path': `${ROOT}.service_end` };
     await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key },
@@ -109,13 +110,20 @@ describe('DA date entry', () => {
     expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
     await act(async () => button.click()); expect(clicks).toBe(1); expect(saved(store)).toBeFalsy();
   });
-  it('takes the message away when a half typed date in an empty field is deleted again', async () => {
-    const store = createWidgetStore(); const input = await mount(store);
-    await act(async () => report(input, '', true));
-    await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
-    expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
-    Object.defineProperty(input, 'validity', { configurable: true, value: { badInput: false } });
-    await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
+  it('keeps every key of a date typed anew under the message, and settles it on leaving', async () => {
+    const store = createWidgetStore();
+    act(() => store.dispatch(setValues({ [ROOT]: { service_date: '1985-10-05' } } as never)));
+    const input = await mount(store);
+    const leave = () => act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
+    await act(async () => report(input, '0019-10-05'));
+    await leave();
+    for (const value of ['1985-10-12', '1985-03-12', '0001-03-12', '0198-03-12', '1987-03-12']) {
+      await act(async () => report(input, value));
+      expect(input.value).toBe(value);
+      expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
+    }
+    await leave();
+    expect(saved(store)).toBe('1987-03-12');
     expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
   });
   it.each([['1990-01-15', '1990-01-15'], [undefined, '']] as const)('never keeps a mixture of the stored date (%s) and an unfinished one', async (stored, back) => {
@@ -133,21 +141,6 @@ describe('DA date entry', () => {
       expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
       await act(async () => button.click()); expect(clicks).toBe(1);
       expect(saved(store) || '').toBe(back); expect(store.getState().widget.errors.service_date ?? []).not.toContain('Enter the full date');
-  });
-  it('keeps the message and holds every save while the date is half typed', async () => {
-      const store = createWidgetStore(); const input = await mount(store);
-      const button = document.createElement('button'); button.className = 'intake-form-save-btn'; host!.append(button);
-      let clicks = 0; button.addEventListener('click', () => clicks++);
-      await act(async () => report(input, '', true));
-      for (let click = 0; click < 3; click++) {
-          await act(async () => input.dispatchEvent(new Event('focusout', { bubbles: true })));
-          expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
-          await act(async () => button.click());
-          expect(clicks).toBe(0); expect(store.getState().widget.errors.service_date).toContain('Enter the full date');
-      }
-      await act(async () => report(input, '1985-10-05'));
-      expect(store.getState().widget.errors.service_date ?? []).toHaveLength(0);
-      await act(async () => button.click()); expect(clicks).toBe(1); expect(saved(store)).toBe('1985-10-05');
   });
   // A Save that turned grey under the mouse gets a pointerup, but no mouseup.
   it.each(['mouseup', 'pointerup'])('shows the message only after the mouse button is up, so the click still meets its button (%s)', async (up) => {
@@ -185,13 +178,6 @@ describe('DA date entry', () => {
     Object.defineProperty(page.input, 'validity', { configurable: true, value: { badInput: false } });
     await page.click(); expect(page.clicks).toBe(1); expect(page.message()).toHaveLength(0); expect(saved(page.store)).toBeFalsy();
   });
-  it('lets the first mouse click through when the unfinished parts were deleted after the message', async () => {
-    const page = await clickPage();
-    await act(async () => report(page.input, '', true)); act(() => page.input.blur());
-    expect(page.message()).toContain('Enter the full date');
-    act(() => page.input.focus()); Object.defineProperty(page.input, 'validity', { configurable: true, value: { badInput: false } });
-    await page.click(); expect(page.clicks).toBe(1); expect(page.message()).toHaveLength(0);
-  });
   it('holds the mouse click again when a stored date is left unfinished a second time', async () => {
     const page = await clickPage('1985-10-05');
     for (let time = 0; time < 2; time++) {
@@ -203,7 +189,7 @@ describe('DA date entry', () => {
   it('routes the unfinished-date message to the provider that owns the input', async () => {
     const firstStore = createWidgetStore(); const secondStore = createWidgetStore();
     const first = document.createElement('div'); const second = document.createElement('div'); document.body.append(first, second);
-    installDateEntry(firstStore, 'Enter the full date', first); installDateEntry(secondStore, 'Enter the full date', second);
+    installDateEntry(firstStore, { message: 'Enter the full date' }, first); installDateEntry(secondStore, { message: 'Enter the full date' }, second);
     const firstRoot = createRoot(first); const secondRoot = createRoot(second);
     const DateWidget = widgetRegistry.getAll().find((item) => item.widget === 'date')?.component;
     const view = (store: WidgetStore) => createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement('div', { 'data-widget-id': 'service_date' }, createElement(DateWidget as never, { config: config() })));
@@ -234,7 +220,7 @@ describe('DA date entry', () => {
   it('holds the save of a real row window while its date is outside the limits', async () => {
     const store = createWidgetStore();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    installDateEntry(store, 'Enter the full date', host);
+    installDateEntry(store, { message: 'Enter the full date' }, host);
     const { widgets: [table] } = JSON.parse(readFileSync('../tests/fixtures/da_dependent_section_06.json', 'utf8')).section.panels[0].panels[0];
     const columns = table['widget-data-columns'].filter((column: { 'column-key': string }) => column['column-key'] === 'date_of_birth');
     await act(async () => root!.render(createElement(WidgetProvider as never, { store, t: (key: string) => key }, createElement(DialogTableWidget as never, { config: { ...table, 'widget-data-columns': columns } }))));
@@ -255,7 +241,7 @@ describe('DA date entry', () => {
   it('holds the save of a row that was only opened with a stored date outside the limits', async () => {
     const store = createWidgetStore();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    installDateEntry(store, 'Enter the full date', host);
+    installDateEntry(store, { message: 'Enter the full date' }, host);
     const { widgets: [table] } = JSON.parse(readFileSync('../tests/fixtures/da_dependent_section_06.json', 'utf8')).section.panels[0].panels[0];
     const columns = table['widget-data-columns'].filter((column: { 'column-key': string }) => column['column-key'] === 'date_of_birth');
     act(() => store.dispatch(setValues({ [ROOT]: { rows: [{ date_of_birth: '2999-01-01' }] } } as never)));
