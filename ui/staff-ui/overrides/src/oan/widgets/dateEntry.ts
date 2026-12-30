@@ -73,6 +73,15 @@ function display(input: HTMLInputElement, afterBlur = false): void {
 function blur(event: Event): void {
     const input = dateInput(event.target);
     if (!input || (!pending.has(input) && !unfinished(input))) return;
+    if (input.value === '' && !input.validity.badInput) {
+        // Every part was deleted. The browser reported only the first deletion, so the empty box is reported now.
+        const entry = owner(input);
+        const id = input.closest<HTMLElement>('[data-widget-id]')?.dataset.widgetId;
+        if (entry && id && entry.store.getState().widget.errors?.[id]?.length) entry.store.dispatch(setError({ widgetId: id, errors: [] }));
+        pending.delete(input);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+    }
     pending.add(input);
     display(input);
 }
