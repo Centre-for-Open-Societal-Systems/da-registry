@@ -163,6 +163,10 @@ it('shows the unfinished-date message for a date in the real edit portal', async
     const date = edit.querySelector('input[type="date"]') as HTMLInputElement;
     fireEvent.change(date, { target: { value: '1991-01-03' } });
     await waitFor(() => expect(rendered.store.getState().widget.values[PERSON]?.birth_date).toBe('1991-01-03'));
+    // Leaving the box makes this the earlier date; the unfinished one below belongs to the next visit.
+    fireEvent.blur(date);
+    // The short year comes after a whole date with the old year, as a browser reports it.
+    fireEvent.change(date, { target: { value: '1991-01-22' } });
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(date, '0019-01-03');
     date.dispatchEvent(new Event('input', { bubbles: true }));
     date.dispatchEvent(new Event('focusout', { bubbles: true }));
