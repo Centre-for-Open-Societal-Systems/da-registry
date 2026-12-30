@@ -17,6 +17,11 @@ import {
  * A read-only Ethiopian calendar value beside a Gregorian date. It follows the
  * field named by "widget-gregorian-field" and uses the same conversion and text
  * format as the Crop server's Ethiopian date helpers.
+ *
+ * "oan-parts-path": {"month": path, "year": path} names two stored numbers that
+ * describe the same date. When staff change the date, they follow it, so that a
+ * change request carries all three. Without a date they go back to what the
+ * record had: a month and year known from an import are not lost.
  */
 export function EthiopianTwinWidget({ config }: { config: Record<string, any> }) {
     const dispatch = useDispatch();
@@ -72,6 +77,29 @@ export function EthiopianTwinWidget({ config }: { config: Record<string, any> })
         if (!saveTwin || stored === twin) return;
         dispatch(path ? setValues(setValueByPath({}, path, twin) as never) : setValue({ widgetId, value: twin }));
     }, [config, date, dispatch, path, sourceWidgetId, staffChange, stored, twin, values, widgetId]);
+
+    const parts = config['oan-parts-path'] as { month: string; year: string } | undefined;
+    const edit = useRef<{ month: unknown; year: unknown; date: unknown; seen: unknown; changed: boolean } | null>(null);
+    useEffect(() => {
+        if (!parts) return;
+        const month = getValueByPath(values, parts.month) ?? null;
+        const year = getValueByPath(values, parts.year) ?? null;
+        const now = edit.current;
+        const typed = now && staffChange !== now.seen && staffChange?.widgetId === sourceWidgetId && Object.is(staffChange.value, date);
+        // What the record had, until staff change the date. The line on the record page is read-only between
+        // two edits and stays there, so each edit starts with the record as it is then.
+        if (config['widget-readonly'] === true || !now || (!now.changed && (!typed || Object.is(now.date, date)))) {
+            edit.current = { month, year, date, seen: staffChange, changed: false };
+            return;
+        }
+        // Once for each change of the date, never to win against another writer: that would not end.
+        if (Object.is(now.date, date)) return;
+        now.changed = true;
+        now.date = date;
+        const [ecYear, ecMonth] = twin ? twin.split('-').map(Number) : [now.year, now.month];
+        if (month === ecMonth && year === ecYear) return;
+        dispatch(setValues(setValueByPath(setValueByPath({}, parts.month, ecMonth), parts.year, ecYear) as never));
+    }, [config, date, dispatch, parts, sourceWidgetId, staffChange, twin, values]);
 
     const labelKey = String(config['widget-label'] ?? '');
     const label = (labelKey && t?.(labelKey)) || labelKey;

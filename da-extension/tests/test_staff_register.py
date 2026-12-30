@@ -128,6 +128,7 @@ class StandsOnItsOwnTests(unittest.TestCase):
             (META / "zz-staff" / "20_staff_import.sql").resolve(),
             (META / "zz-staff" / "30_gender_gen1_codes.sql").resolve(),
             (META / "zz-staff" / "40_birth_month_and_year.sql").resolve(),
+            (META / "zz-staff" / "99_birth_month_year_follow_date.sql").resolve(),
             (SRC / "awe_meta_data" / "50_staff_change_request.sql").resolve(),
             (SRC / "templates" / "import_file_to_openg2p_staff.json.j2").resolve(),
             (SRC / "ingestion_pipeline" / "enricher_services" / "__init__.py").resolve(),
