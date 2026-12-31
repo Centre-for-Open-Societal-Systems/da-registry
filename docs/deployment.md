@@ -69,8 +69,11 @@ newest commit of the source branch, without a pull request or a merge commit. It
   same number as `develop`, it only raises the number. If there is newer content on `develop` by then, it asks for
   another run once the checks of the new commit are green.
 - The move starts no GitHub workflow that runs on a push. The checks of the commit are the ones it already has.
+- When all checks are green, and right before the move, it sets the commit status `promotion` on that commit. A rule on
+  `staging` and `main` can require this status from GitHub Actions, and forbid force pushes and deletion. It cannot
+  require the checks themselves: GitHub does not accept a check that was started by hand or by the button.
 - The button uses the token of the workflow run, so no branch rule on `develop` may require a pull request or checks
-  before a push. On `staging` and `main` a rule may require green checks: the moved commit already has them.
+  before a push.
 
 ### Production
 

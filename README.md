@@ -359,7 +359,7 @@ To add or change a register, table, section, widget or rule in `da-extension/`, 
 4. Never commit to `staging` directly. A fix goes into `develop` first and is promoted.
 5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag.
 
-Requested protection (set by an organisation admin): on `develop` no force push and no deletion, but no required pull request or checks, because the promote button commits the new version there; on `staging` and `main` green checks required, no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
+Requested protection (set by an organisation admin): on `develop` no force push and no deletion, but no required pull request or checks, because the promote button commits the new version there; on `staging` and `main` the commit status `promotion` from GitHub Actions required, no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
 
 **This repository**
 
