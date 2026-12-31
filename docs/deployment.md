@@ -62,8 +62,9 @@ newest commit of the source branch, without a pull request or a merge commit. It
   back into the source branch first, with a merge commit.
 - With nothing to promote it says so and ends green. A new version number alone is nothing to promote.
 - After `develop to staging` it raises the patch number in [`init.yaml`](../init.yaml) with one commit on `develop` and
-  starts `checks.yml` for that commit. A number that already differs from the one on `staging` stays. `staging to main`
-  changes no number.
+  starts the checks for that commit that a push to `develop` starts (`PUSH_CHECKS` in `promote.yml`; add a new workflow
+  there), because the New Dev build waits for them. A number that already differs from the one on `staging` stays.
+  `staging to main` changes no number.
 - It ends red when `staging` moved but the number could not be raised, and says so. Run it again: when `staging` has the
   same number as `develop`, it only raises the number. If there is newer content on `develop` by then, it asks for
   another run once the checks of the new commit are green.

@@ -20,6 +20,7 @@ NEWER = "e" * 40  # a commit that reaches develop during the promotion
 BUMP = "f" * 40
 HEAD = "repos/example/registry/git/ref/heads/develop"
 CHECKS = "repos/example/registry/actions/workflows/checks.yml/dispatches"
+WORKFLOWS = "repos/example/registry/contents/.github/workflows?ref="
 REPO = "repos/example/registry"
 SELF = ".github/workflows/promote.yml@refs/heads/develop"
 
@@ -89,7 +90,7 @@ class PromoteTests(unittest.TestCase):
             f"{REPO}/git/refs/heads/{target}": moved or {"object": {"sha": SHA}},
             **tree(SHA, init), **tree(OLD, staging_init, staging_content),
             "graphql": {"data": {"createCommitOnBranch": {"commit": {"oid": BUMP}}}},
-            CHECKS: None,
+            CHECKS: None, WORKFLOWS + BUMP: [{"name": "checks.yml"}, {"name": "images.yml"}],
             **(more or {}),
         }
         with tempfile.TemporaryDirectory() as folder:
@@ -214,7 +215,30 @@ class PromoteTests(unittest.TestCase):
     def test_checks_that_do_not_start_end_red(self):
         code, out, writes = self.promote(more={CHECKS: {"error": "Resource not accessible"}})
         self.assertEqual((code, len(writes)), (1, 3), out)
-        self.assertIn("develop now has version 1.0.8 (fffffff), but its checks did not start", out)
+        self.assertIn("develop now has version 1.0.8 (fffffff), but not all its checks started (checks.yml: \"Resource not accessible\")", out)
+
+    def test_every_check_a_push_starts_is_started(self):
+        others = [CHECKS.replace("checks.yml", name) for name in ("build.yml", "dashboard-delivery.yml")]
+        names = [{"name": name} for name in ("promote.yml", "checks.yml", "build.yml", "dashboard-delivery.yml")]
+        code, out, writes = self.promote(more={WORKFLOWS + BUMP: names, others[0]: {"error": "no"}, others[1]: None})
+        self.assertEqual((code, [path for path, _, _ in writes[2:]]), (1, [CHECKS, *others]), out)
+        self.assertIn('not all its checks started (build.yml: "no")', out)
+
+    def test_an_unreadable_list_of_workflows_ends_red(self):
+        code, out, writes = self.promote(more={WORKFLOWS + BUMP: {"error": "no"}})
+        self.assertEqual((code, len(writes)), (1, 2), out)
+        self.assertIn("develop now has version 1.0.8 (fffffff), but not all its checks started", out)
+
+    def test_the_button_knows_every_workflow_a_push_to_develop_starts(self):
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            if "push" in yaml.safe_load(path.read_text(encoding="utf-8"))[True]:
+                self.assertIn(f'"{path.name}"', STEP["run"])
+
+    def test_a_version_commit_whose_answer_got_lost_still_gets_its_checks(self):
+        code, out, writes = self.promote(more={HEAD: moves(SHA, SHA, BUMP), **tree(BUMP, init_yaml("1.0.8"), "1"), "graphql": {"error": "timeout"}})
+        self.assertEqual((code, len(writes)), (0, 3), out)
+        self.assertEqual(writes[2][0], CHECKS)
+        self.assertIn("develop now has version 1.0.8 (fffffff); its checks have started.", out)
 
     def test_a_broken_version_is_refused_before_anything_moves(self):
         for text in ("name: registry\n", "version: 1.0\n", "version: 01.0.7\n", "version: 1.0.7-rc.1\n", "version: 1.0.7\nversion: 1.0.8\n"):
