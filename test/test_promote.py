@@ -76,7 +76,7 @@ def status(ident, context, state="success"):
 
 class PromoteTests(unittest.TestCase):
     def promote(self, direction="develop to staging", runs=((run(1),),), checks=((),), statuses=((),), extra=(), new=3, moved=None,
-                init=init_yaml("1.0.7"), staging_init=init_yaml("1.0.6"), staging_content="0", more=None):
+                init=init_yaml("1.0.7"), staging_init=init_yaml("1.0.6"), staging_content="0", more=None, marked_only=False):
         source, target = direction.split(" to ")
         answers = {
             f"{REPO}/git/ref/heads/{source}": {"object": {"sha": SHA}},
@@ -90,6 +90,7 @@ class PromoteTests(unittest.TestCase):
             f"{REPO}/git/refs/heads/{target}": moved or {"object": {"sha": SHA}},
             **tree(SHA, init), **tree(OLD, staging_init, staging_content),
             "graphql": {"data": {"createCommitOnBranch": {"commit": {"oid": BUMP}}}},
+            f"{REPO}/statuses/{SHA}": {"state": "success"},
             CHECKS: None, WORKFLOWS + BUMP: [{"name": "checks.yml"}, {"name": "images.yml"}],
             **(more or {}),
         }
@@ -105,7 +106,15 @@ class PromoteTests(unittest.TestCase):
             self.assertEqual(done.stdout, (temp / "summary").read_text(encoding="utf-8"))
         self.assertNotIn("\n", done.stdout.strip())
         writes = [(path, args, body) for path, args, body in calls if "--method" in args or path == "graphql"]
-        return done.returncode, done.stdout, writes
+        # The mark goes to exactly the commit that is moved, right before the move, and never stands alone.
+        moves_target = [index for index, write in enumerate(writes) if "/git/refs/heads/" in write[0]]
+        marks = [index for index, write in enumerate(writes) if "/statuses/" in write[0]]
+        self.assertEqual(marks, [0] if marked_only else [index - 1 for index in moves_target])
+        for index in marks:
+            path, args, body = writes[index]
+            self.assertEqual((path, args), (f"{REPO}/statuses/{SHA}", ["--method", "POST", "--input", "-"]))
+            self.assertEqual(body, {"state": "success", "context": "promotion", "description": f"All checks were green for {target}"})
+        return done.returncode, done.stdout, [write for write in writes if "/statuses/" not in write[0]]
 
     def assert_refused(self, *phrases, **answers):
         code, out, writes = self.promote(**answers)
@@ -127,7 +136,7 @@ class PromoteTests(unittest.TestCase):
         direction = WORKFLOW[True]["workflow_dispatch"]["inputs"]["direction"]
         self.assertEqual(direction["options"], ["develop to staging", "staging to main"])
         self.assertEqual(JOB["env"], {"DIRECTION": "${{ inputs.direction }}", "GH_TOKEN": "${{ github.token }}"})
-        self.assertEqual({name for name, access in WORKFLOW["permissions"].items() if access == "write"}, {"contents", "actions"})
+        self.assertEqual({name for name, access in WORKFLOW["permissions"].items() if access == "write"}, {"contents", "actions", "statuses"})
         self.assertNotIn("${{", STEP["run"])
         self.assertEqual(len(JOB["steps"]), 1)
 
@@ -283,6 +292,16 @@ class PromoteTests(unittest.TestCase):
                                            run(3, "failure", path=SELF, event="workflow_dispatch")),),
                                     checks=((check(4, "lint", "neutral"),
                                              check(5, "promote-branch (manual button)", "failure", app="github-actions")),))
+        self.assertEqual(code, 0, out)
+
+    def test_a_mark_that_cannot_be_set_moves_nothing(self):
+        code, out, writes = self.promote(more={f"{REPO}/statuses/{SHA}": {"error": "Resource not accessible"}}, marked_only=True)
+        self.assertEqual((code, writes), (1, []), out)
+        self.assertIn('Not promoted. GitHub said "Resource not accessible".', out)
+
+    def test_an_earlier_mark_is_no_check(self):
+        self.assert_refused("has no checks yet", runs=((),), statuses=((status(1, "promotion"),),))
+        code, out, _ = self.promote("staging to main", statuses=((status(1, "promotion", "failure"),),))
         self.assertEqual(code, 0, out)
 
     def test_a_refusal_by_github_is_shown_on_one_line(self):

@@ -12,7 +12,7 @@ permissions:
   contents: write
   actions: write # to start the checks of the version commit
   checks: read
-  statuses: read
+  statuses: write # to mark the checked commit for the branch rules
 concurrency:
   group: promote-${{ github.repository }}
   cancel-in-progress: false
@@ -44,6 +44,7 @@ jobs:
           PAUSE = float(os.environ.get("RETRY_SECONDS", "3"))
           NUMBER = r"(?:0|[1-9][0-9]*)"
           VERSION = re.compile(rf"^version:[ \t]+({NUMBER}\.{NUMBER}\.{NUMBER})[ \t]*\r?$".encode(), re.M)
+          MARK = "promotion"  # the commit status a rule on staging and main can require from GitHub Actions
           # The checks a push to develop starts. The build on New Dev waits for them.
           PUSH_CHECKS = ("checks.yml", "build.yml", "dashboard-delivery.yml")
           COMMIT = "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }"
@@ -89,7 +90,8 @@ jobs:
                       if app != "github-actions":  # those are the jobs of the workflows above
                           results.append((f"check {quoted(run['name'])} ({app})", run["id"], run["conclusion"] or run["status"]))
               for page in pages(f"commits/{sha}/statuses"):
-                  results += [(f"status {quoted(status['context'])}", status["id"], status["state"]) for status in page]
+                  results += [(f"status {quoted(status['context'])}", status["id"], status["state"])
+                              for status in page if status["context"] != MARK]
               if not results:
                   raise Refusal(f"Commit {sha[:7]} has no checks yet.")
               latest = {name: result for name, _, result in sorted(results, key=lambda entry: entry[1])}
@@ -201,6 +203,8 @@ jobs:
                   return nothing
               if bad := not_green(sha):
                   raise Refusal(f"The checks of {source} ({sha[:7]}) are not green: {', '.join(bad)}.")
+              gh(f"statuses/{sha}", "--method", "POST",
+                 payload={"state": "success", "context": MARK, "description": f"All checks were green for {target}"})
               gh(f"git/refs/heads/{target}", "--method", "PATCH", payload={"sha": sha, "force": False})
               moved = f"{target} now is at {sha[:7]}, the commit of {source}: {comparison[0]['behind_by']} commit(s) promoted."
               if not used:
