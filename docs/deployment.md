@@ -60,8 +60,16 @@ newest commit of the source branch, without a pull request or a merge commit. It
 - It refuses when a check of that commit is missing, running or red, and names it.
 - It refuses when the target branch has commits that the source branch lacks, and lists them. Merge the target branch
   back into the source branch first, with a merge commit.
-- With nothing to promote it says so and ends green.
+- With nothing to promote it says so and ends green. A new version number alone is nothing to promote.
+- After `develop to staging` it raises the patch number in [`init.yaml`](../init.yaml) with one commit on `develop` and
+  starts `checks.yml` for that commit. A number that already differs from the one on `staging` stays. `staging to main`
+  changes no number.
+- It ends red when `staging` moved but the number could not be raised, and says so. Run it again: when `staging` has the
+  same number as `develop`, it only raises the number. If there is newer content on `develop` by then, it asks for
+  another run once the checks of the new commit are green.
 - The move starts no GitHub workflow that runs on a push. The checks of the commit are the ones it already has.
+- The button uses the token of the workflow run, so no branch rule on `develop` may require a pull request or checks
+  before a push. On `staging` and `main` a rule may require green checks: the moved commit already has them.
 
 ### Production
 

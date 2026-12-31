@@ -355,11 +355,11 @@ To add or change a register, table, section, widget or rule in `da-extension/`, 
 
 1. Branch from `develop` (`feat/...`, `fix/...`, `ci/...`, `docs/...`) and open the pull request against `develop`. Merge once the checks are green and the change is reviewed.
 2. The merge builds and delivers to New Dev automatically.
-3. **Promotion:** a maintainer runs **Promote branch** in Actions with `develop to staging` ([promote button](docs/deployment.md#promote-button)), so `staging` gets exactly the commits New Dev ran. The move of `staging` builds and delivers to staging. Staging builds are started only by that move, never by a branch scan.
+3. **Promotion:** a maintainer runs **Promote branch** in Actions with `develop to staging` ([promote button](docs/deployment.md#promote-button)), so `staging` gets exactly the commits New Dev ran. The move of `staging` builds and delivers to staging. The button then raises the patch number in `init.yaml` on `develop`. Staging builds are started only by that move, never by a branch scan.
 4. Never commit to `staging` directly. A fix goes into `develop` first and is promoted.
-5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag. Then raise `version` in `init.yaml` by a small pull request to `develop`.
+5. Release: **Promote branch** with `staging to main` after staging sign-off, then tag.
 
-Requested protection (set by an organisation admin): on `develop` pull request required, checks green, no force push, no deletion; on `staging` and `main` no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
+Requested protection (set by an organisation admin): on `develop` no force push and no deletion, but no required pull request or checks, because the promote button commits the new version there; on `staging` and `main` green checks required, no force push and no deletion, but no required pull request, because the promote button moves them directly. The default branch should be `develop`.
 
 **This repository**
 
