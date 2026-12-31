@@ -22,11 +22,11 @@ replayed: every INSERT has ON CONFLICT (`test/test_seed_on_conflict.py`).
 | | Dev (New Dev) | Staging | Production |
 | --- | --- | --- | --- |
 | Source branch | `develop` | `staging` | `main` |
-| Pipeline | [`ci/pipelines/dev.groovy`](../ci/pipelines/dev.groovy) | [`ci/pipelines/staging.groovy`](../ci/pipelines/staging.groovy) | operator job ([`Jenkinsfile.operator`](../Jenkinsfile.operator)) actions `prod-dry-run`, `prod-deploy` → [`ci/pipelines/prod.groovy`](../ci/pipelines/prod.groovy) |
+| Pipeline | [`ci/pipelines/dev.groovy`](../ci/pipelines/dev.groovy) | [`ci/pipelines/staging.groovy`](../ci/pipelines/staging.groovy) | [`ci/pipelines/main.groovy`](../ci/pipelines/main.groovy) promotes a release candidate (deploys nothing); operator job ([`Jenkinsfile.operator`](../Jenkinsfile.operator)) actions `prod-dry-run`, `prod-deploy` → [`ci/pipelines/prod.groovy`](../ci/pipelines/prod.groovy) |
 | Namespace, release | `da-registry`, `da-registry` | `da-registry`, `da-registry` | `da-registry`, `da-registry` (ATI's oan-cluster) |
 | Registry UI | `https://da-registry.development.oanstaging.com` | `https://da-registry.qa.oanstaging.com` | `https://da-registry-oan.ati.gov.et` |
 | Values | oan-helm `environments/dev/values/da.yaml` | oan-helm `environments/staging/values/da.yaml` | oan-helm `environments/ati/values/{domain,hosts/da,da}.yaml` at the pinned commit |
-| Chart installed | the chart the build packaged; [`oan-chart.json`](../ci/deploy/oan-chart.json) for a deploy run by hand | the rc of the chart develop built from the same tree | the staging-channel rc pinned in [`oan-chart-prod.json`](../ci/deploy/oan-chart-prod.json) |
+| Chart installed | the chart the build packaged; [`oan-chart.json`](../ci/deploy/oan-chart.json) for a deploy run by hand | the rc of the chart develop built from the same tree | the release candidate pinned in [`oan-chart-prod.json`](../ci/deploy/oan-chart-prod.json) |
 
 ### Dev
 
@@ -51,6 +51,15 @@ A merge into `staging` from `develop` builds nothing. After the green-checks gat
 from the same tree: the same image digests under an rc version, deployed with oan-helm `scripts/ci/deliver_staging.sh`
 and the staging values. If develop never built the tree, the build fails, so staging only runs what New Dev ran
 first. `LOAD_SAMPLE_DATA` (off by default) loads the sample records.
+
+### Main (release candidate)
+
+A merge into `main` from `staging` builds and deploys nothing ([`ci/pipelines/main.groovy`](../ci/pipelines/main.groovy),
+[`ci/release/promote_rc.py`](../ci/release/promote_rc.py)). After the green-checks gate, it promotes the chart staging
+ran from the same tree: the same image digests get the tag `<init.yaml version>-rc.<build>` in ECR, and the chart is
+packaged again under that version and published to oan-helm `repository/main/`. If staging never ran the tree, the
+build fails. Production moves to a release candidate only through a new pin in `oan-chart-prod.json` and the operator
+job below.
 
 ### Promote button
 
@@ -89,7 +98,7 @@ on `main` only, runs it; a person starts it and the Jenkins `admin` user approve
 [`ci/deploy/oan-chart-prod.json`](../ci/deploy/oan-chart-prod.json) pins:
 
 - the chart: an rc of oan-helm's **staging channel** (`<version>-staging.<n>`, or the `<version>-rc.<n>` line staging
-  published before), so production runs only what UAT ran, from `repository/staging/` at a full commit, with its
+  published before), so production runs only what UAT ran, from `repository/main/` (older release candidates `repository/staging/`) at a full commit, with its
   SHA-256, source commit and platform version;
 - the values: ATI's `environments/ati` files at one oan-helm commit, each with its SHA-256, and `hosts-check.sh`
   from the same commit. A change in oan-helm reaches production only through a new pin;

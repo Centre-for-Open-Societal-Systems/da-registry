@@ -19,7 +19,7 @@ moving branch URL and no `--reuse-values`.
 ## Production pin
 
 `oan-chart-prod.json` pins what production (ATI's oan-cluster, release `da-registry`, namespace `da-registry`) runs:
-an rc of oan-helm's `repository/staging/` at a full commit with its SHA-256, ATI's values
+an rc of oan-helm's `repository/main/` (or `repository/staging/` for one published before main had its own channel) at a full commit with its SHA-256, ATI's values
 (`environments/ati/values/{domain,hosts/da,da}.yaml`) and `install/hosts-check.sh` at one oan-helm commit with their
 SHA-256, the versions production may be upgraded from (`upgradeFrom`), and the kubeconfig credential and API server.
 `deploy-prod.sh` uses it (operator actions `prod-dry-run`, `prod-deploy` on `main`); see
