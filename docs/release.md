@@ -21,8 +21,10 @@ standard settings. The naming follows oan-helm `docs/release/naming-standard.md`
 
 ## Release flow
 
-The promotion does not change the version. Raise `version` in [`init.yaml`](../init.yaml) by a small pull request to
-`develop` after each release to `main`; builds in between differ by their build number.
+The [promote button](deployment.md#promote-button) raises the patch number in [`init.yaml`](../init.yaml) on `develop`
+after each promotion to `staging`, so no two promotions have the same version. Builds in between differ by their build
+number. To raise the minor or major number, change `version` by a small pull request to `develop`; the promoted commit
+keeps that number, and the button raises the patch number after it.
 
 1. **Merge to `develop`.** The build validates, publishes the images and deploys them to New Dev. It then publishes
    the packaged chart to oan-helm `repository/develop/`, where oan-helm's workflow updates the index, changelog and
