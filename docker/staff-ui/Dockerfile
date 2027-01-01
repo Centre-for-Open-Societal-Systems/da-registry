@@ -24,7 +24,7 @@ RUN npm run test:client
 # npm install has materialized .app/, before the build copies .app/public.
 COPY import-templates/DA_Import_Template.xlsx ./.app/public/import-templates/
 COPY import-templates/Staff_Import_Template.xlsx ./.app/public/import-templates/
-RUN npm run build \
+RUN bash ./scripts/build-with-font-retry.sh npm run build \
  && mkdir -p /out \
  && cp -a .app/.next/standalone/. /out/ \
  && cp -a .app/public /out/public \
