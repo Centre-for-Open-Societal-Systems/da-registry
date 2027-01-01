@@ -95,8 +95,57 @@ def docker_args_from_spec(pod_spec: dict, container: dict, mount_dirs: dict[str,
     return args
 
 
-def list_written_files(root: Path) -> list[str]:
+MINIMAL_OPENAPI_V2 = {
+    "swagger": "2.0",
+    "info": {"title": "standin", "version": "v1.31.1"},
+    "paths": {},
+    "definitions": {
+        "io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "namespace": {"type": "string"},
+                "creationTimestamp": {"type": ["string", "null"]},
+                "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+                "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+            },
+        },
+        "io.k8s.api.core.v1.Secret": {
+            "type": "object",
+            "x-kubernetes-group-version-kind": [{"group": "", "kind": "Secret", "version": "v1"}],
+            "properties": {
+                "apiVersion": {"type": "string"},
+                "kind": {"type": "string"},
+                "metadata": {"$ref": "#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"},
+                "type": {"type": "string"},
+                "data": {"type": "object", "additionalProperties": {"type": "string"}},
+                "stringData": {"type": "object", "additionalProperties": {"type": "string"}},
+            },
+        },
+    },
+}
+
+
+def list_written_files(root: Path, image: str | None = None, uid: int = 65532, gid: int = 65532) -> list[str]:
+    if image:
+        r = subprocess.run(
+            ["docker", "run", "--rm", "--network", "none", "--user", f"{uid}:{gid}",
+             "-v", f"{root}:/d:ro", "--entrypoint", "/bin/sh", image,
+             "-c", "cd /d && find . -type f | sort"],
+            capture_output=True, text=True, timeout=60,
+        )
+        if r.returncode == 0:
+            return [line[2:] if line.startswith("./") else line for line in r.stdout.splitlines() if line.strip()]
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+def clean_owned_dir(root: Path, image: str, uid: int, gid: int) -> None:
+    subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", "--user", f"{uid}:{gid}",
+         "-v", f"{root}:/d", "--entrypoint", "/bin/sh", image,
+         "-c", "rm -rf /d/* /d/.[!.]* /d/..?* 2>/dev/null || true"],
+        capture_output=True, text=True, timeout=60,
+    )
 
 
 class StandinEcrHandler(BaseHTTPRequestHandler):
@@ -163,6 +212,8 @@ class StandinKubeHandler(BaseHTTPRequestHandler):
                      "verbs": ["get", "patch"]},
                 ],
             })
+        if path == "/openapi/v2":
+            return self.reply(200, MINIMAL_OPENAPI_V2)
         if path.startswith("/openapi"):
             return self.reply(404, {"kind": "Status", "apiVersion": "v1", "status": "Failure",
                                     "message": "not found", "reason": "NotFound", "code": 404})
@@ -283,32 +334,40 @@ def run_all(tc: unittest.TestCase) -> None:
                 "users": [{"name": "standin", "user": {"token": "standin"}}],
             }), encoding="utf-8")
             kubeconfig.chmod(0o644)
-            main_cmd = docker_args_from_spec(
-                ecr_pod, main_c, {"token": token_dir, "tmp": main_tmp},
-                extra_env={"KUBECONFIG": "/kube/config"},
-            )
-            idx = main_cmd.index(main_c["image"])
-            main_cmd[idx:idx] = ["-v", f"{kube_dir}:/kube:ro"]
-            res2 = subprocess.run(main_cmd, capture_output=True, text=True, timeout=120)
-            tc.assertEqual(res2.returncode, 0, f"write-secret failed:\n{res2.stdout}\n{res2.stderr}")
-            secret_name = f"{TEST_RELEASE}-ecr-pull-secret"
-            tc.assertIn(secret_name, StandinKubeHandler.secrets)
-            dockerconfig = json.loads(
-                base64.b64decode(StandinKubeHandler.secrets[secret_name]["data"][".dockerconfigjson"]).decode()
-            )
-            tc.assertEqual(dockerconfig["auths"][TEST_REGISTRY]["password"], TEST_TOKEN)
-            tc.assertEqual(len(StandinKubeHandler.sa_patches), 1)
-            tc.assertEqual(StandinKubeHandler.sa_patches[0][0], "default")
-            print(f"[non-root] write-secret OK; /tmp writes={list_written_files(main_tmp)}", flush=True)
+            uid = ecr_pod["securityContext"]["runAsUser"]
+            gid = ecr_pod["securityContext"]["runAsGroup"]
+            try:
+                main_cmd = docker_args_from_spec(
+                    ecr_pod, main_c, {"token": token_dir, "tmp": main_tmp},
+                    extra_env={"KUBECONFIG": "/kube/config"},
+                )
+                idx = main_cmd.index(main_c["image"])
+                main_cmd[idx:idx] = ["-v", f"{kube_dir}:/kube:ro"]
+                res2 = subprocess.run(main_cmd, capture_output=True, text=True, timeout=120)
+                tc.assertEqual(res2.returncode, 0, f"write-secret failed:\n{res2.stdout}\n{res2.stderr}")
+                secret_name = f"{TEST_RELEASE}-ecr-pull-secret"
+                tc.assertIn(secret_name, StandinKubeHandler.secrets)
+                dockerconfig = json.loads(
+                    base64.b64decode(StandinKubeHandler.secrets[secret_name]["data"][".dockerconfigjson"]).decode()
+                )
+                tc.assertEqual(dockerconfig["auths"][TEST_REGISTRY]["password"], TEST_TOKEN)
+                tc.assertEqual(len(StandinKubeHandler.sa_patches), 1)
+                tc.assertEqual(StandinKubeHandler.sa_patches[0][0], "default")
+                written = list_written_files(main_tmp, main_c["image"], uid, gid)
+                print(f"[non-root] write-secret OK; /tmp writes={written}", flush=True)
 
-            # Confirm a read-only /token fails get-token.
-            ro_cmd = docker_args_from_spec(
-                ecr_pod, init_c, {"token": token_dir, "tmp": init_tmp},
-                extra_env=ecr_env, force_ro_volumes={"token"},
-            )
-            ro_res = subprocess.run(ro_cmd, capture_output=True, text=True, timeout=120)
-            tc.assertNotEqual(ro_res.returncode, 0, "expected get-token to fail with read-only /token")
-            print(f"[non-root] read-only /token negative check failed as expected (rc={ro_res.returncode})", flush=True)
+                # Confirm a read-only /token fails get-token.
+                ro_cmd = docker_args_from_spec(
+                    ecr_pod, init_c, {"token": token_dir, "tmp": init_tmp},
+                    extra_env=ecr_env, force_ro_volumes={"token"},
+                )
+                ro_res = subprocess.run(ro_cmd, capture_output=True, text=True, timeout=120)
+                tc.assertNotEqual(ro_res.returncode, 0, "expected get-token to fail with read-only /token")
+                print(f"[non-root] read-only /token negative check failed as expected (rc={ro_res.returncode})", flush=True)
+            finally:
+                clean_owned_dir(main_tmp, main_c["image"], uid, gid)
+                clean_owned_dir(init_tmp, main_c["image"], uid, gid)
+                clean_owned_dir(token_dir, main_c["image"], uid, gid)
     finally:
         ecr_srv.shutdown()
         ecr_srv.server_close()
