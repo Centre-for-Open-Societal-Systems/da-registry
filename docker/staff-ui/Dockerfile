@@ -4,7 +4,7 @@
 # materializes that source and applies the empty DA override layer, so future
 # DA UI additions have the standard OpenG2P extension point without editing
 # generated files or the platform UI image.
-FROM node:20-alpine AS builder
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS builder
 
 RUN apk add --no-cache git bash
 
@@ -31,7 +31,7 @@ RUN npm run build \
  && mkdir -p /out/.next \
  && cp -a .app/.next/static /out/.next/static
 
-FROM node:20-alpine AS runner
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
