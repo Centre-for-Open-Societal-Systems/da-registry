@@ -40,18 +40,40 @@ template:
       app.kubernetes.io/name: {{ .root.Chart.Name }}-ecr-refresh
       app.kubernetes.io/instance: {{ .root.Release.Name }}
   spec:
+    {{- $podSc := $v.podSecurityContext | default (dict "runAsNonRoot" true "runAsUser" 65532 "runAsGroup" 65532 "fsGroup" 65532 "seccompProfile" (dict "type" "RuntimeDefault")) }}
+    {{- $sc := $v.securityContext | default (dict "allowPrivilegeEscalation" false "readOnlyRootFilesystem" true "capabilities" (dict "drop" (list "ALL"))) }}
     serviceAccountName: {{ .serviceAccount }}
     restartPolicy: Never
+    {{- with $podSc }}
+    securityContext:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     initContainers:
       - name: get-token
         image: {{ $v.awsCliImage }}
+        {{- with $sc }}
+        securityContext:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        env:
+          - name: HOME
+            value: /tmp
         command: ["/bin/sh", "-c", "aws ecr get-login-password --region {{ index (splitList "." $registry) 3 }} > /token/ecr"]
         volumeMounts:
           - name: token
             mountPath: /token
+          - name: tmp
+            mountPath: /tmp
     containers:
       - name: write-secret
         image: {{ $v.kubectlImage }}
+        {{- with $sc }}
+        securityContext:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        env:
+          - name: HOME
+            value: /tmp
         command:
           - /bin/sh
           - -c
@@ -72,8 +94,12 @@ template:
           - name: token
             mountPath: /token
             readOnly: true
+          - name: tmp
+            mountPath: /tmp
     volumes:
       - name: token
         emptyDir:
           medium: Memory
+      - name: tmp
+        emptyDir: {}
 {{- end -}}
