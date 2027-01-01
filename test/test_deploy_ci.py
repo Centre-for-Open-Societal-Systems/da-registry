@@ -232,8 +232,9 @@ class ProposePinTests(unittest.TestCase):
         shutil.copy(ROOT / "ci/deploy/oan-chart.json", self.root / "ci/deploy/oan-chart.json")
         shutil.copy(ROOT / "test/test_oan_chart.py", self.root / "test/test_oan_chart.py")
         shutil.copy(ROOT / "ci/pipelines/dev.groovy", self.root / "ci/pipelines/dev.groovy")
-        for name in ("docker/staff-api/Dockerfile", "docker/local-dev/data-loaders/Dockerfile"):
-            shutil.copy(ROOT / "docker/staff-api/Dockerfile", self.root / name)
+        shutil.copy(ROOT / "docker/base-images.json", self.root / "docker/base-images.json")
+        shutil.copy(ROOT / "docker/staff-api/Dockerfile", self.root / "docker/staff-api/Dockerfile")
+        shutil.copy(ROOT / "docker/local-dev/data-loaders/Dockerfile", self.root / "docker/local-dev/data-loaders/Dockerfile")
         self.bump.PROFILE = self.root / "ci/deploy/oan-chart.json"
         self.bump.ROOT = self.root
         self.old = json.loads(self.bump.PROFILE.read_text(encoding="utf-8"))
@@ -312,14 +313,33 @@ class ProposePinTests(unittest.TestCase):
     def test_files_that_must_agree_are_updated_with_the_pin(self):
         self.publish(self.newer(), "1.2.2-rc.700")
         new, _ = self.propose()
-        changed = self.bump.update_companions(self.pinned, new["registry"], root=self.root)
+        fake = lambda v, imgs: {img: "sha256:" + hashlib.sha256(f"{img}:{v}".encode()).hexdigest() for img in imgs}
+        changed = self.bump.update_companions(self.pinned, new["registry"], root=self.root, resolve=fake)
         text = lambda rel: (self.root / rel).read_text(encoding="utf-8")
+        want_staff = "sha256:" + hashlib.sha256(b"openg2p/openg2p-registry-staff-api:1.2.2-rc.700").hexdigest()
+        want_seed = "sha256:" + hashlib.sha256(b"openg2p/openg2p-registry-db-seed:1.2.2-rc.700").hexdigest()
         self.assertIn('RP_VERSION     = "1.2.2-rc.700"', text("ci/pipelines/dev.groovy"))
+        self.assertIn("openg2p/openg2p-registry-staff-api:${RP_VERSION}@" + want_staff, text("ci/pipelines/dev.groovy"))
         self.assertIn('self.assertEqual(pin["version"], "%s")' % self.newer(), text("test/test_oan_chart.py"))
         self.assertIn("ARG RP_VERSION=1.2.2-rc.700", text("docker/staff-api/Dockerfile"))
+        self.assertIn("FROM openg2p/openg2p-registry-staff-api:${RP_VERSION}@" + want_staff, text("docker/staff-api/Dockerfile"))
         self.assertIn("ARG RP_VERSION=1.2.2-rc.700", text("docker/local-dev/data-loaders/Dockerfile"))
-        self.assertEqual(sorted(changed), sorted(["ci/pipelines/dev.groovy", "test/test_oan_chart.py", "docker/staff-api/Dockerfile",
-                                                  "docker/local-dev/data-loaders/Dockerfile"]))
+        self.assertIn("FROM openg2p/openg2p-registry-db-seed:${RP_VERSION}@" + want_seed, text("docker/local-dev/data-loaders/Dockerfile"))
+        self.assertEqual(json.loads(text("docker/base-images.json"))["platformVersion"], "1.2.2-rc.700")
+        self.assertEqual(sorted(changed), sorted(["ci/pipelines/dev.groovy", "test/test_oan_chart.py", "docker/base-images.json",
+                                                  "docker/staff-api/Dockerfile", "docker/local-dev/data-loaders/Dockerfile"]))
+
+    def test_failed_digest_lookup_changes_no_file(self):
+        self.publish(self.newer(), "1.2.2-rc.700")
+        new, _ = self.propose()
+        before = (self.root / "docker/staff-api/Dockerfile").read_text(encoding="utf-8")
+        def fail(v, imgs):
+            raise ValueError("registry unreachable")
+        with self.assertRaisesRegex(ValueError, "registry unreachable"):
+            self.bump.update_companions(self.pinned, new["registry"], root=self.root, resolve=fail)
+        self.assertEqual((self.root / "docker/staff-api/Dockerfile").read_text(encoding="utf-8"), before)
+        self.assertEqual(json.loads((self.root / "docker/base-images.json").read_text(encoding="utf-8"))["platformVersion"],
+                         self.pinned["platformVersion"])
 
     def test_values_only_change_leaves_platform_files_alone(self):
         digest = self.publish(self.pinned["version"], self.pinned["platformVersion"], values=b"registry: {x: 1}\n")

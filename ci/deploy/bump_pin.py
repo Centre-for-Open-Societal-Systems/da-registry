@@ -33,6 +33,9 @@ import sys
 import tarfile
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import base_images
+
 PROFILE = Path(__file__).with_name("oan-chart.json")
 ROOT = Path(__file__).resolve().parents[2]
 GIT = "https://github.com/Centre-for-Open-Societal-Systems/oan-helm.git"
@@ -142,7 +145,7 @@ def proposal(old, fetch=get, head=head_commit):
     return new, "newer chart %s released (pinned %s)" % (b["version"], a["version"])
 
 
-def update_companions(old, new, root=None):
+def update_companions(old, new, root=None, resolve=None):
     """Keep the files that must agree with the pin in step with it; returns the paths changed."""
     root = Path(root) if root else ROOT
     changed = []
@@ -155,18 +158,19 @@ def update_companions(old, new, root=None):
             changed.append(str(path.relative_to(root)))
         return count
 
+    digests = None
+    if old.get("platformVersion") != new["platformVersion"]:
+        # Resolve every digest before changing any file so a failed lookup leaves the tree untouched.
+        manifest = base_images.load_manifest(root)
+        resolver = resolve or base_images.resolve_digests
+        digests = resolver(new["platformVersion"], manifest["images"].keys())
     if old["version"] != new["version"]:
         # The committed-profile test deliberately names the version; a reviewer sees the change.
         rewrite(root / "test/test_oan_chart.py",
                 r'(self\.assertEqual\(pin\["version"\],\s*")[^"]+(")',
                 lambda m: m.group(1) + new["version"] + m.group(2))
-    if old.get("platformVersion") != new["platformVersion"]:
-        rewrite(root / "ci/pipelines/dev.groovy", r'(RP_VERSION\s*=\s*")[^"]+(")',
-                lambda m: m.group(1) + new["platformVersion"] + m.group(2))
-        for dockerfile in sorted((root / "docker").glob("*/Dockerfile")):
-            rewrite(dockerfile, r"ARG RP_VERSION=\S+", "ARG RP_VERSION=" + new["platformVersion"])
-        for dockerfile in sorted((root / "docker").glob("*/*/Dockerfile")):
-            rewrite(dockerfile, r"ARG RP_VERSION=\S+", "ARG RP_VERSION=" + new["platformVersion"])
+    if digests is not None:
+        changed.extend(base_images.write_platform_pins(root, new["platformVersion"], digests))
     return changed
 
 
@@ -180,11 +184,13 @@ def describe(old, new):
     return ["%-16s %s -> %s" % row for row in rows]
 
 
-def apply_pin(old, new, root=None):
+def apply_pin(old, new, root=None, resolve=None):
     """Write the pin and the files that must agree with it; returns the repository-relative paths changed."""
-    PROFILE.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
     root = Path(root) if root else ROOT
-    return [str(PROFILE.relative_to(root))] + update_companions(old[ROLE], new[ROLE], root)
+    # Resolve and update companion files before touching oan-chart.json so a failed lookup changes nothing.
+    companions = update_companions(old[ROLE], new[ROLE], root, resolve=resolve)
+    PROFILE.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+    return [str(PROFILE.relative_to(root))] + companions
 
 
 def main(argv=None):
