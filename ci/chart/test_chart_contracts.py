@@ -52,3 +52,6 @@ class ChartContracts(unittest.TestCase):
                 names = {entry["name"] for entry in init["env"]}
                 self.assertLessEqual({f"{env}_DB_{key}" for key in ("HOSTNAME", "USERNAME", "PASSWORD", "DBNAME")}, names)
                 self.assertTrue(all("value" not in entry for entry in init["env"] if entry["name"].endswith("_DB_PASSWORD")))
+
+    def test_non_root_containers_run_from_the_rendered_chart(self):
+        import sys; sys.path.insert(0, str(CHART.parents[1] / "test")); import test_non_root_containers as m; m.run_all(self)
