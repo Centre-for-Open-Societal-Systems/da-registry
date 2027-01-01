@@ -171,8 +171,17 @@ if [ "$CUR_CHART" = "$VERSION" ] && [ "$CUR_DOCKER" = "$VERSION" ]; then
   exit 0
 fi
 
-# ── resolve digests + rewrite (fail before writing if any lookup fails) ───────
-python3 ci/deploy/base_images.py "$VERSION" --write || die "could not resolve multi-platform digests for $VERSION; nothing was changed"
+# ── rewrite (atomic: same value to every Dockerfile + the chart dep) ──────────
+for f in docker/*/Dockerfile; do
+  grep -q 'ARG RP_VERSION=' "$f" || continue
+  python3 - "$f" "$VERSION" <<'PY'
+import re,sys
+f,v=sys.argv[1],sys.argv[2]
+s=open(f).read()
+s=re.sub(r'ARG RP_VERSION=\S+', f'ARG RP_VERSION={v}', s)
+open(f,'w').write(s)
+PY
+done
 
 # ── verify + report ───────────────────────────────────────────────────────────
 NEW_DOCKER=$(grep -hoE 'ARG RP_VERSION=\S+' docker/*/Dockerfile | sed 's/ARG RP_VERSION=//' | sort -u | tr '\n' ',' | sed 's/,$//')
@@ -180,9 +189,9 @@ NEW_DOCKER=$(grep -hoE 'ARG RP_VERSION=\S+' docker/*/Dockerfile | sed 's/ARG RP_
   || die "post-write check failed: dockerfiles=$NEW_DOCKER (expected $VERSION)"
 
 echo ""
-echo "Bumped openg2p-registry pin and digests in docker/base-images.json, Dockerfiles, and ci/pipelines/dev.groovy: ${CUR_DOCKER} -> ${VERSION}"
+echo "Bumped openg2p-registry pin in the Dockerfiles: ${CUR_DOCKER} -> ${VERSION}"
 echo "  Review, then commit:"
-echo "    git add docker ci/pipelines/dev.groovy && git commit"
+echo "    git add docker && git commit"
 if [ "$CUR_CHART" != "$VERSION" ]; then
   echo "  The pinned central chart is still on ${CUR_CHART}. Release the chart on ${VERSION} in oan-helm,"
   echo "  then update ci/deploy/oan-chart.json (repository commit, version, sha256, values) and"

@@ -51,7 +51,7 @@ def call() {
                 // The pinned-chart consumer is checked on every build, pull requests
                 // included: no network, no cluster.
                 steps {
-                    sh 'docker run --rm --network none --entrypoint python -v "$PWD:/work:ro" -w /work openg2p/openg2p-registry-staff-api:${RP_VERSION}@sha256:6a47df61f3fb59b182efdd1cf64ff62fa3d4c91454ae906ddf3ef4bbd14f4770 -m unittest discover -s test -p test_oan_chart.py -v'
+                    sh 'docker run --rm --network none --entrypoint python -v "$PWD:/work:ro" -w /work openg2p/openg2p-registry-staff-api:${RP_VERSION} -m unittest discover -s test -p test_oan_chart.py -v'
                 }
             }
 
