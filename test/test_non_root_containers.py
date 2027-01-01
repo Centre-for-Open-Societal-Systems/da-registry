@@ -213,6 +213,15 @@ class StandinKubeHandler(BaseHTTPRequestHandler):
                 ],
             })
         if path == "/openapi/v2":
+            if "protobuf" in (self.headers.get("Accept") or ""):
+                # Minimal valid openapi_v2.Document protobuf (field 1: swagger = "2.0").
+                raw = b"\x0a\x032.0"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/com.github.proto-openapi.spec.v2@v1.0+protobuf")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             return self.reply(200, MINIMAL_OPENAPI_V2)
         if path.startswith("/openapi"):
             return self.reply(404, {"kind": "Status", "apiVersion": "v1", "status": "Failure",
