@@ -86,8 +86,11 @@ def docker_args_from_spec(pod_spec: dict, container: dict, mount_dirs: dict[str,
         ro = vm.get("readOnly", False) or (vname in (force_ro_volumes or set()))
         mode = ":ro" if ro else ""
         args += ["-v", f"{host_dir}:{vm['mountPath']}{mode}"]
+    cmd = list(container.get("command") or [])
+    if cmd:
+        args += ["--entrypoint", cmd[0]]
     args.append(container["image"])
-    args.extend(container["command"])
+    args.extend(cmd[1:])
     args.extend(container.get("args") or [])
     return args
 
@@ -308,7 +311,9 @@ def run_all(tc: unittest.TestCase) -> None:
             print(f"[non-root] read-only /token negative check failed as expected (rc={ro_res.returncode})", flush=True)
     finally:
         ecr_srv.shutdown()
+        ecr_srv.server_close()
         kube_srv.shutdown()
+        kube_srv.server_close()
 
     # Run sample-approver-password set-password using the exact rendered Job pod spec and ConfigMap.
     approver_docs = render_template("sample-approver-password.yaml")
@@ -358,6 +363,7 @@ def run_all(tc: unittest.TestCase) -> None:
             print("[non-root] set-password OK; no writable mounts", flush=True)
     finally:
         kc_srv.shutdown()
+        kc_srv.server_close()
 
 
 class NonRootContainersTest(unittest.TestCase):
