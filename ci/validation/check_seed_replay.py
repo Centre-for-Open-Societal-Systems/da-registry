@@ -86,7 +86,7 @@ def main() -> None:
     try:
         command("docker", "network", "create", name)
         command("docker", "run", "--detach", "--name", database, "--network", name,
-                "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", f"POSTGRES_DB={DATABASE}", "postgres:15-alpine")
+                "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", f"POSTGRES_DB={DATABASE}", "postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1")
         for _ in range(120):
             # A query over TCP: the first-boot server restarts before it accepts connections.
             ready = subprocess.run(["docker", "exec", database, "psql", "-X", "-h", "127.0.0.1", "-U", "postgres",

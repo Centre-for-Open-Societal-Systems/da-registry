@@ -17,8 +17,8 @@
 set -euo pipefail
 : "${KUBECONFIG:?bind the prod kubeconfig (Jenkins credential prod-da-kubeconfig)}"
 ns=da-registry release=da-registry chart_name=openg2p-da-registry
-HELM_IMAGE=${HELM_IMAGE:-alpine/helm:3.19.0}
-KUBECTL_IMAGE=${KUBECTL_IMAGE:-registry.k8s.io/kubectl:v1.31.4}
+HELM_IMAGE=${HELM_IMAGE:-alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9}
+KUBECTL_IMAGE=${KUBECTL_IMAGE:-registry.k8s.io/kubectl:v1.31.4@sha256:a519329b1bf8f7889e4c902f7147e6933d6a6e1dde25e8171973642396e31f0d}
 work=$(mktemp -d "$PWD/.prod-deploy.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 

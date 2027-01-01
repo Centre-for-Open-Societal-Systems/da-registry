@@ -9,7 +9,7 @@
 # openg2p-data: the COSS fork at a pinned commit replaces the upstream copy
 # the base image carries (OPENG2P_DATA_REF is a commit SHA, never a branch).
 ARG RP_VERSION=1.2.2-rc.614
-FROM openg2p/openg2p-registry-db-seed:${RP_VERSION}
+FROM openg2p/openg2p-registry-db-seed:${RP_VERSION}@sha256:ee810c243346d9150453c405a36ac1a7282b722ff5d7aaffb08d69b8f4ecfee6
 ARG OPENG2P_DATA_REPO=https://github.com/Centre-for-Open-Societal-Systems/openg2p-data.git
 ARG OPENG2P_DATA_REF=228300d696762b68c66a2f0c8ae4ea00a1796cc6
 RUN rm -rf /openg2p-data \

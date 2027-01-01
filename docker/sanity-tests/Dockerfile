@@ -22,7 +22,7 @@
 #
 # Build context = repo root.
 ARG RP_VERSION=1.2.2-rc.614
-FROM openg2p/openg2p-registry-sanity-tests:${RP_VERSION}
+FROM openg2p/openg2p-registry-sanity-tests:${RP_VERSION}@sha256:ffb60f0ffac6ed02ccc414794e6fc36bfc5da34467760f132542c1274b725f63
 
 COPY test/sanity/sanity/fixtures.py                /app/sanity/fixtures.py
 COPY test/sanity/sanity/data_seed.py               /app/sanity/data_seed.py
